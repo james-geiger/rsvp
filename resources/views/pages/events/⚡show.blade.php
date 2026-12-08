@@ -361,10 +361,9 @@ new class extends Component {
                 <flux:heading size="xl" level="1" class="truncate">{{ $event->title }}</flux:heading>
                 <flux:dropdown>
                     <button type="button" class="cursor-pointer" aria-label="{{ __('Change status') }}">
-                    <flux:badge size="sm" icon:trailing="chevron-down"
-                                :color="match ($event->state) { \App\Enums\EventState::Published => 'lime', \App\Enums\EventState::Cancelled => 'red', default => 'zinc' }">
+                    <x-chip chevron :color="match ($event->state) { \App\Enums\EventState::Published => 'lime', \App\Enums\EventState::Cancelled => 'red', default => 'zinc' }">
                         {{ ucfirst($event->state->value) }}
-                    </flux:badge>
+                    </x-chip>
                     </button>
                     <flux:menu>
                         <flux:menu.item wire:click="setState('published')" icon="globe-alt">{{ __('Published — guests can reply') }}</flux:menu.item>
@@ -447,12 +446,12 @@ new class extends Component {
                     <div class="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
-                                <flux:heading class="truncate">{{ $invitation->name }}</flux:heading>
-                                <flux:badge size="sm" :color="$invitation->status->color()" variant="pill">{{ $invitation->status->label() }}</flux:badge>
+                                <flux:heading class="min-w-0 truncate">{{ $invitation->name }}</flux:heading>
+                                <x-chip :color="$invitation->status->color()">{{ $invitation->status->label() }}</x-chip>
                             </div>
-                            <flux:text size="sm">
+                            <flux:text class="mt-0.5 text-xs">
                                 {{ trans_choice(':count guest|:count guests', $invitation->guests->count()) }}
-                                @if ($invitation->extra_guests_allowed > 0)
+                                @if ($invitation->extraGuestsRemaining() > 0)
                                     · {{ __('may bring :n more', ['n' => $invitation->extraGuestsRemaining()]) }}
                                 @endif
                                 @if ($invitation->opened_at)
@@ -479,10 +478,10 @@ new class extends Component {
                             <li wire:key="guest-{{ $guest->id }}" class="flex items-center gap-3 px-4 py-2.5">
                                 <flux:avatar size="xs" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
                                 <div class="min-w-0 flex-1">
-                                    <div class="flex items-center gap-2">
-                                        <span class="truncate text-sm font-medium">{{ $guest->displayName() }}</span>
+                                    <div class="flex min-w-0 items-center gap-1.5">
+                                        <span class="min-w-0 truncate text-sm font-medium">{{ $guest->displayName() }}</span>
                                         @if ($guest->is_extra)
-                                            <flux:badge size="sm" color="sky" variant="pill">{{ __('extra') }}</flux:badge>
+                                            <x-chip color="sky">{{ __('extra') }}</x-chip>
                                         @endif
                                     </div>
                                     @php
@@ -497,7 +496,7 @@ new class extends Component {
                                 </div>
                                 <flux:dropdown align="end">
                                     <button type="button" class="cursor-pointer" aria-label="{{ __('Change reply for :name', ['name' => $guest->displayName()]) }}">
-                                        <x-guest-status :event="$event" :status="$guest->status" icon:trailing="chevron-down" />
+                                        <x-guest-status :event="$event" :status="$guest->status" chevron />
                                     </button>
                                     <flux:menu>
                                         <flux:menu.heading>{{ __('Record a reply') }}</flux:menu.heading>

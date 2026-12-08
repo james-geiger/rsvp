@@ -195,9 +195,9 @@ new class extends Component {
                             <flux:input wire:model.live.debounce.300ms="form.response_options.{{ $status->value }}.label"
                                         :disabled="! $form->response_options[$status->value]['enabled']"
                                         :placeholder="$status->defaultLabel()" class="max-w-xs" />
-                            <flux:badge size="sm" :color="$status->color()" class="{{ $form->response_options[$status->value]['enabled'] ? '' : 'opacity-40' }}">
+                            <x-chip :color="$status->color()" class="{{ $form->response_options[$status->value]['enabled'] ? '' : 'opacity-40' }}">
                                 {{ $form->response_options[$status->value]['label'] ?: $status->defaultLabel() }}
-                            </flux:badge>
+                            </x-chip>
                         </div>
                         @if (! $form->response_options[$status->value]['enabled'] && ($this->counts[$status->value] ?? 0) > 0)
                             <flux:text size="sm" class="ms-14 text-amber-600 dark:text-amber-400">

@@ -1,5 +1,5 @@
-@props(['event', 'status'])
+@props(['event', 'status', 'chevron' => false])
 
-<flux:badge size="sm" :color="$status->color()" {{ $attributes }}>
+<x-chip :color="$status->color()" :chevron="$chevron" {{ $attributes }}>
     {{ $event->labelFor($status) }}
-</flux:badge>
+</x-chip>

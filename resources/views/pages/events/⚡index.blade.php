@@ -99,9 +99,9 @@ new #[Title('Events')] class extends Component {
                             <div class="text-lg font-bold leading-none text-zinc-900 dark:text-white">{{ $start->format('j') }}</div>
                         </div>
                         @if ($event->state !== EventState::Published)
-                            <flux:badge size="sm" class="absolute end-3 top-3" :color="$event->state === EventState::Cancelled ? 'red' : 'zinc'">
+                            <x-chip class="absolute end-3 top-3 bg-white/90 backdrop-blur dark:bg-zinc-900/80" :color="$event->state === EventState::Cancelled ? 'red' : 'zinc'">
                                 {{ ucfirst($event->state->value) }}
-                            </flux:badge>
+                            </x-chip>
                         @endif
                     </x-event-cover>
 

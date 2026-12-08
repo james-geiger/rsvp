@@ -240,7 +240,7 @@ new #[Title('Contacts')] class extends Component {
                     </div>
                     <div class="mt-2 flex flex-wrap gap-1.5">
                         @forelse ($household->contacts as $member)
-                            <flux:badge size="sm">{{ $member->name }}</flux:badge>
+                            <x-chip>{{ $member->name }}</x-chip>
                         @empty
                             <flux:text size="sm">{{ __('No members') }}</flux:text>
                         @endforelse
