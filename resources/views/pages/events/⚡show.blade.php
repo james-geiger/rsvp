@@ -418,7 +418,7 @@ new class extends Component {
 
     <div class="grid gap-8 lg:grid-cols-3">
         {{-- Guest list --}}
-        <section class="space-y-4 lg:col-span-2">
+        <section class="space-y-4 lg:col-span-2" x-data="{ expandAll: false }">
             <div class="flex flex-wrap items-center gap-3">
                 <flux:heading size="lg" class="me-auto">{{ __('Guest list') }}</flux:heading>
                 <flux:modal.trigger name="invite">
@@ -439,6 +439,14 @@ new class extends Component {
                         </flux:select.option>
                     @endforeach
                 </flux:select>
+                @if ($questions->isNotEmpty())
+                    <flux:button size="sm" variant="ghost" class="ms-auto" x-on:click="expandAll = ! expandAll"
+                                 x-bind:aria-pressed="expandAll.toString()">
+                        <flux:icon.bars-arrow-down variant="micro" x-show="! expandAll" />
+                        <flux:icon.bars-arrow-up variant="micro" x-show="expandAll" x-cloak />
+                        <span x-text="expandAll ? @js(__('Hide answers')) : @js(__('Show all answers'))">{{ __('Show all answers') }}</span>
+                    </flux:button>
+                @endif
             </div>
 
             @forelse ($this->invitations as $invitation)
@@ -475,39 +483,89 @@ new class extends Component {
 
                     <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
                         @foreach ($invitation->guests as $guest)
-                            <li wire:key="guest-{{ $guest->id }}" class="flex items-center gap-3 px-4 py-2.5">
-                                <flux:avatar size="xs" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
-                                <div class="min-w-0 flex-1">
-                                    <div class="flex min-w-0 items-center gap-1.5">
-                                        <span class="min-w-0 truncate text-sm font-medium">{{ $guest->displayName() }}</span>
-                                        @if ($guest->is_extra)
-                                            <x-chip color="sky">{{ __('extra') }}</x-chip>
-                                        @endif
-                                    </div>
-                                    @php
-                                        $answers = $guest->answers
-                                            ->filter(fn ($a) => filled($a->value) && $questions->has($a->event_question_id))
-                                            ->sortBy(fn ($a) => $questions[$a->event_question_id]->position)
-                                            ->map(fn ($a) => $questions[$a->event_question_id]->label.': '.($questions[$a->event_question_id]->type === \App\Enums\QuestionType::Checkbox ? ($a->value === '1' ? __('Yes') : __('No')) : $a->value));
-                                    @endphp
-                                    @if ($answers->isNotEmpty())
-                                        <div class="truncate text-xs text-zinc-500">{{ $answers->join(' · ') }}</div>
+                            @php
+                                $answerFor = $guest->answers->keyBy('event_question_id');
+                                $formatAnswer = function ($question) use ($answerFor) {
+                                    $value = $answerFor->get($question->id)?->value;
+
+                                    if (blank($value)) {
+                                        return null;
+                                    }
+
+                                    return $question->type === \App\Enums\QuestionType::Checkbox
+                                        ? ($value === '1' ? __('Yes') : __('No'))
+                                        : $value;
+                                };
+                                $summary = $questions
+                                    ->map(fn ($q) => ($a = $formatAnswer($q)) !== null ? $q->label.': '.$a : null)
+                                    ->filter();
+                                $hasDetails = $questions->isNotEmpty() || $guest->responded_at;
+                            @endphp
+                            <li wire:key="guest-{{ $guest->id }}" x-data="{ open: false }" class="px-4">
+                                <div class="flex items-center gap-3 py-2.5">
+                                    <flux:avatar size="xs" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
+
+                                    @if ($hasDetails)
+                                        <button type="button" class="group min-w-0 flex-1 cursor-pointer text-start"
+                                                x-on:click="open = ! open" x-bind:aria-expanded="(open || expandAll).toString()"
+                                                aria-controls="guest-details-{{ $guest->id }}">
+                                    @else
+                                        <div class="min-w-0 flex-1">
                                     @endif
+                                        <div class="flex min-w-0 items-center gap-1.5">
+                                            <span class="min-w-0 truncate text-sm font-medium group-hover:underline">{{ $guest->displayName() }}</span>
+                                            @if ($guest->is_extra)
+                                                <x-chip color="sky">{{ __('extra') }}</x-chip>
+                                            @endif
+                                            @if ($hasDetails)
+                                                <flux:icon.chevron-down variant="micro" class="size-4 shrink-0 text-zinc-400 transition-transform"
+                                                                        x-bind:class="(open || expandAll) && 'rotate-180'" />
+                                            @endif
+                                        </div>
+                                        @if ($summary->isNotEmpty())
+                                            <div class="truncate text-xs text-zinc-500" x-show="! (open || expandAll)">{{ $summary->join(' · ') }}</div>
+                                        @endif
+                                    @if ($hasDetails)
+                                        </button>
+                                    @else
+                                        </div>
+                                    @endif
+
+                                    <flux:dropdown align="end">
+                                        <button type="button" class="cursor-pointer" aria-label="{{ __('Change reply for :name', ['name' => $guest->displayName()]) }}">
+                                            <x-guest-status :event="$event" :status="$guest->status" chevron />
+                                        </button>
+                                        <flux:menu>
+                                            <flux:menu.heading>{{ __('Record a reply') }}</flux:menu.heading>
+                                            @foreach ($statusChoices as $choice)
+                                                <flux:menu.item wire:click="setStatus({{ $guest->id }}, '{{ $choice->value }}')"
+                                                                :icon="$guest->status === $choice ? 'check' : null">
+                                                    {{ $event->labelFor($choice) }}
+                                                </flux:menu.item>
+                                            @endforeach
+                                        </flux:menu>
+                                    </flux:dropdown>
                                 </div>
-                                <flux:dropdown align="end">
-                                    <button type="button" class="cursor-pointer" aria-label="{{ __('Change reply for :name', ['name' => $guest->displayName()]) }}">
-                                        <x-guest-status :event="$event" :status="$guest->status" chevron />
-                                    </button>
-                                    <flux:menu>
-                                        <flux:menu.heading>{{ __('Record a reply') }}</flux:menu.heading>
-                                        @foreach ($statusChoices as $choice)
-                                            <flux:menu.item wire:click="setStatus({{ $guest->id }}, '{{ $choice->value }}')"
-                                                            :icon="$guest->status === $choice ? 'check' : null">
-                                                {{ $event->labelFor($choice) }}
-                                            </flux:menu.item>
-                                        @endforeach
-                                    </flux:menu>
-                                </flux:dropdown>
+
+                                @if ($hasDetails)
+                                    <div id="guest-details-{{ $guest->id }}" x-show="open || expandAll" x-collapse x-cloak>
+                                        <dl class="mb-3 ms-9 grid gap-x-6 gap-y-2 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-[minmax(7rem,max-content)_1fr] dark:bg-white/5">
+                                            @foreach ($questions as $question)
+                                                @php $answer = $formatAnswer($question); @endphp
+                                                <dt class="text-zinc-500 dark:text-zinc-400">{{ $question->label }}</dt>
+                                                <dd class="whitespace-pre-line break-words {{ $answer === null ? 'italic text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100' }} max-sm:mb-1">{{ $answer ?? __('No answer') }}</dd>
+                                            @endforeach
+                                            <dt class="text-zinc-500 dark:text-zinc-400">{{ __('Replied') }}</dt>
+                                            <dd class="text-zinc-900 dark:text-zinc-100">
+                                                @if ($guest->responded_at)
+                                                    <span title="{{ $guest->responded_at->setTimezone($event->timezone)->format('M j, Y g:i A T') }}">{{ $guest->responded_at->diffForHumans() }}</span>
+                                                @else
+                                                    <span class="italic text-zinc-400 dark:text-zinc-500">{{ __('Not yet') }}</span>
+                                                @endif
+                                            </dd>
+                                        </dl>
+                                    </div>
+                                @endif
                             </li>
                         @endforeach
                     </ul>
