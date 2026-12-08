@@ -144,6 +144,48 @@ class Event extends Model
         return $this->ends_at?->setTimezone($this->timezone);
     }
 
+    /**
+     * The end time used for calendars: the set end, or two hours after the start.
+     */
+    public function effectiveEndsAt(): CarbonImmutable
+    {
+        return $this->ends_at ?? $this->starts_at->addHours(2);
+    }
+
+    public function mapUrl(): ?string
+    {
+        $query = collect([$this->location_name, $this->location_address])->filter()->join(', ');
+
+        return $query === '' ? null : 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($query);
+    }
+
+    public function googleCalendarUrl(string $detailsUrl): string
+    {
+        $format = fn (CarbonImmutable $time) => $time->utc()->format('Ymd\THis\Z');
+
+        return 'https://calendar.google.com/calendar/render?'.http_build_query([
+            'action' => 'TEMPLATE',
+            'text' => $this->title,
+            'dates' => $format($this->starts_at).'/'.$format($this->effectiveEndsAt()),
+            'location' => collect([$this->location_name, $this->location_address])->filter()->join(', '),
+            'details' => trim(($this->description ? $this->description."\n\n" : '').$detailsUrl),
+            'ctz' => $this->timezone,
+        ]);
+    }
+
+    public function calendarUrl(): string
+    {
+        return route('rsvp.calendar', $this);
+    }
+
+    /**
+     * Guests can see published and cancelled events; only the host can see a draft.
+     */
+    public function isVisibleTo(?User $user): bool
+    {
+        return $this->state->isVisibleToGuests() || $user?->id === $this->user_id;
+    }
+
     public function coverUrl(): ?string
     {
         return $this->cover_image_path ? Storage::disk('public')->url($this->cover_image_path) : null;
@@ -154,7 +196,7 @@ class Event extends Model
      */
     public function publicUrl(): string
     {
-        return url('/e/'.$this->public_token);
+        return route('rsvp.event', $this);
     }
 
     public function isAcceptingResponses(): bool

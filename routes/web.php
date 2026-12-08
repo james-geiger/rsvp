@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\EventCalendarController;
 use App\Http\Controllers\ExportGuestListController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,5 +17,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('contacts', 'pages::contacts.index')->name('contacts.index');
 });
+
+// Guest-facing pages, reached by token.
+Route::livewire('e/{event:public_token}', 'pages::rsvp.event')->name('rsvp.event');
+Route::get('e/{event:public_token}/event.ics', EventCalendarController::class)->name('rsvp.calendar');
+Route::livewire('i/{invitation:token}', 'pages::rsvp.invitation')->name('rsvp.invitation');
 
 require __DIR__.'/settings.php';

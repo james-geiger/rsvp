@@ -86,7 +86,7 @@ class Invitation extends Model
      */
     public function url(): string
     {
-        return url('/i/'.$this->token);
+        return route('rsvp.invitation', $this);
     }
 
     public function extraGuestsRemaining(): int
