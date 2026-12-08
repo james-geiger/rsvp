@@ -23,6 +23,19 @@ enum GuestStatus: string
     }
 
     /**
+     * Flux badge colour.
+     */
+    public function color(): string
+    {
+        return match ($this) {
+            self::Pending => 'zinc',
+            self::Attending => 'lime',
+            self::Maybe => 'amber',
+            self::Declined => 'rose',
+        };
+    }
+
+    /**
      * Statuses a host may offer to guests as response options.
      *
      * @return list<self>

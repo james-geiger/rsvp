@@ -1,0 +1,654 @@
+<?php
+
+use App\Actions\Rsvp\CreateInvitation;
+use App\Actions\Rsvp\RecordRsvp;
+use App\Enums\EventState;
+use App\Enums\GuestStatus;
+use App\Enums\InvitationStatus;
+use App\Enums\RsvpActor;
+use App\Models\Contact;
+use App\Models\Event;
+use App\Models\Household;
+use App\Models\Invitation;
+use App\Models\RsvpActivity;
+use Flux\Flux;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+
+new class extends Component {
+    #[Locked]
+    public Event $event;
+
+    #[Url(except: '')]
+    public string $search = '';
+
+    #[Url(except: 'all')]
+    public string $filter = 'all';
+
+    // "Invite" modal
+    public string $inviteMode = 'household';
+
+    public ?int $inviteHouseholdId = null;
+
+    /** @var list<int> */
+    public array $inviteContactIds = [];
+
+    public string $inviteNewNames = '';
+
+    public string $inviteName = '';
+
+    public string $inviteContactSearch = '';
+
+    public int $inviteExtraGuests = 0;
+
+    // "Edit invitation" modal
+    public ?int $editingId = null;
+
+    public string $editName = '';
+
+    public int $editExtraGuests = 0;
+
+    public string $editNewGuest = '';
+
+    public function mount(Event $event): void
+    {
+        $this->authorize('view', $event);
+        $this->event = $event->load('questions');
+        $this->inviteExtraGuests = $event->default_extra_guests;
+    }
+
+    public function render()
+    {
+        return $this->view()->title($this->event->title);
+    }
+
+    /**
+     * @return Collection<int, Invitation>
+     */
+    #[Computed]
+    public function invitations(): Collection
+    {
+        $named = fn (Builder $q) => $q->where('is_extra', false);
+
+        return $this->event->invitations()
+            ->with(['guests.answers', 'latestMessage'])
+            ->when($this->search !== '', function (Builder $query): void {
+                $term = '%'.str_replace(['%', '_'], ['\%', '\_'], $this->search).'%';
+                $query->where(fn (Builder $q) => $q
+                    ->where('name', 'like', $term)
+                    ->orWhereHas('guests', fn (Builder $g) => $g->where('name', 'like', $term)));
+            })
+            ->when($this->filter === 'not_responded', fn (Builder $q) => $q
+                ->whereDoesntHave('guests', fn (Builder $g) => $named($g)->where('status', '!=', GuestStatus::Pending)))
+            ->when($this->filter === 'complete', fn (Builder $q) => $q
+                ->whereDoesntHave('guests', fn (Builder $g) => $named($g)->where('status', GuestStatus::Pending)))
+            ->when($this->filter === 'partial', fn (Builder $q) => $q
+                ->whereHas('guests', fn (Builder $g) => $named($g)->where('status', GuestStatus::Pending))
+                ->whereHas('guests', fn (Builder $g) => $named($g)->where('status', '!=', GuestStatus::Pending)))
+            ->when(GuestStatus::tryFrom($this->filter), fn (Builder $q, GuestStatus $status) => $q
+                ->whereHas('guests', fn (Builder $g) => $g->where('status', $status)))
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    #[Computed]
+    public function counts(): array
+    {
+        return $this->event->statusCounts();
+    }
+
+    /**
+     * @return array{responded: int, total: int}
+     */
+    #[Computed]
+    public function householdProgress(): array
+    {
+        $total = $this->event->invitations()->count();
+        $waiting = $this->event->invitations()
+            ->whereHas('guests', fn (Builder $g) => $g->where('is_extra', false)->where('status', GuestStatus::Pending))
+            ->count();
+
+        return ['responded' => $total - $waiting, 'total' => $total];
+    }
+
+    /**
+     * @return Collection<int, RsvpActivity>
+     */
+    #[Computed]
+    public function activities(): Collection
+    {
+        return RsvpActivity::query()
+            ->whereIn('invitation_id', $this->event->invitations()->select('id'))
+            ->with(['guest', 'invitation'])
+            ->latest('id')
+            ->limit(25)
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, Household>
+     */
+    #[Computed]
+    public function availableHouseholds(): Collection
+    {
+        return Auth::user()->households()
+            ->whereNotIn('id', $this->event->invitations()->whereNotNull('household_id')->select('household_id'))
+            ->withCount('contacts')
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, Contact>
+     */
+    #[Computed]
+    public function availableContacts(): Collection
+    {
+        $invited = DB::table('guests')
+            ->join('invitations', 'invitations.id', '=', 'guests.invitation_id')
+            ->where('invitations.event_id', $this->event->id)
+            ->whereNotNull('guests.contact_id')
+            ->select('guests.contact_id');
+
+        return Auth::user()->contacts()
+            ->whereNotIn('id', $invited)
+            ->when($this->inviteContactSearch !== '', fn (Builder $q) => $q->where('name', 'like', '%'.$this->inviteContactSearch.'%'))
+            ->orderBy('name')
+            ->limit(50)
+            ->get();
+    }
+
+    public function updatedInviteHouseholdId(): void
+    {
+        $this->inviteName = (string) $this->availableHouseholds->firstWhere('id', $this->inviteHouseholdId)?->name;
+    }
+
+    public function invite(CreateInvitation $create): void
+    {
+        $this->authorize('update', $this->event);
+
+        $this->validate([
+            'inviteMode' => ['required', Rule::in(['household', 'people'])],
+            'inviteExtraGuests' => ['integer', 'min:0', 'max:20'],
+            'inviteName' => ['nullable', 'string', 'max:255'],
+            'inviteHouseholdId' => ['required_if:inviteMode,household', 'nullable', Rule::in($this->availableHouseholds->modelKeys())],
+            'inviteContactIds.*' => ['integer', Rule::in($this->availableContacts->modelKeys())],
+            'inviteNewNames' => ['nullable', 'string', 'max:2000'],
+        ], ['inviteHouseholdId.required_if' => __('Choose a household.')]);
+
+        if ($this->inviteMode === 'household') {
+            $household = Auth::user()->households()->findOrFail($this->inviteHouseholdId);
+
+            if ($household->contacts()->doesntExist()) {
+                $this->addError('inviteHouseholdId', __('This household has no members yet.'));
+
+                return;
+            }
+
+            $invitation = $create->forHousehold($this->event, $household, $this->inviteExtraGuests);
+
+            if (trim($this->inviteName) !== '' && $this->inviteName !== $household->name) {
+                $invitation->update(['name' => trim($this->inviteName)]);
+            }
+        } else {
+            $guests = Auth::user()->contacts()->whereIn('id', $this->inviteContactIds)->orderBy('name')->get()->all();
+
+            foreach (preg_split('/[\r\n]+/', $this->inviteNewNames) ?: [] as $name) {
+                if (trim($name) !== '') {
+                    $guests[] = Auth::user()->contacts()->create(['name' => trim($name)]);
+                }
+            }
+
+            if ($guests === []) {
+                $this->addError('inviteContactIds', __('Pick at least one person, or type a name.'));
+
+                return;
+            }
+
+            $name = trim($this->inviteName) ?: $this->defaultInvitationName($guests);
+            $invitation = $create->handle($this->event, $name, $guests, $this->inviteExtraGuests);
+        }
+
+        $this->reset('inviteHouseholdId', 'inviteContactIds', 'inviteNewNames', 'inviteName', 'inviteContactSearch');
+        $this->inviteExtraGuests = $this->event->default_extra_guests;
+        $this->refresh();
+        Flux::modal('invite')->close();
+        Flux::toast(variant: 'success', text: __(':name invited.', ['name' => $invitation->name]));
+    }
+
+    /**
+     * @param  list<Contact>  $guests
+     */
+    private function defaultInvitationName(array $guests): string
+    {
+        $names = array_map(fn (Contact $c) => $c->name, $guests);
+
+        return count($names) <= 2 ? implode(' & ', $names) : $names[0].' & family';
+    }
+
+    public function setStatus(int $guestId, string $status, RecordRsvp $rsvp): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->whereHas('guests', fn (Builder $q) => $q->whereKey($guestId))->firstOrFail();
+
+        $rsvp->handle($invitation, ['guests' => [$guestId => ['status' => $status]]], RsvpActor::Host);
+        $this->refresh();
+    }
+
+    public function editInvitation(int $id): void
+    {
+        $invitation = $this->event->invitations()->findOrFail($id);
+        $this->editingId = $invitation->id;
+        $this->editName = $invitation->name;
+        $this->editExtraGuests = $invitation->extra_guests_allowed;
+        $this->editNewGuest = '';
+        $this->resetValidation();
+        Flux::modal('edit-invitation')->show();
+    }
+
+    #[Computed]
+    public function editing(): ?Invitation
+    {
+        return $this->editingId ? $this->event->invitations()->with('guests')->find($this->editingId) : null;
+    }
+
+    public function saveInvitation(): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->findOrFail($this->editingId);
+
+        $this->validate([
+            'editName' => ['required', 'string', 'max:255'],
+            'editExtraGuests' => ['integer', 'min:0', 'max:20'],
+        ]);
+
+        $invitation->update(['name' => trim($this->editName), 'extra_guests_allowed' => $this->editExtraGuests]);
+        $this->refresh();
+        Flux::modal('edit-invitation')->close();
+        Flux::toast(variant: 'success', text: __('Invitation updated.'));
+    }
+
+    public function addGuestToInvitation(): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->findOrFail($this->editingId);
+        $this->validate(['editNewGuest' => ['required', 'string', 'max:255']]);
+
+        $contact = Auth::user()->contacts()->create(['name' => trim($this->editNewGuest)]);
+        $invitation->guests()->create(['contact_id' => $contact->id, 'name' => $contact->name]);
+
+        if ($invitation->household_id) {
+            $invitation->household?->contacts()->syncWithoutDetaching([$contact->id]);
+        }
+
+        $this->editNewGuest = '';
+        $this->refresh();
+    }
+
+    public function removeGuest(int $guestId): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->findOrFail($this->editingId);
+
+        if ($invitation->guests()->where('is_extra', false)->count() <= 1 && $invitation->guests()->whereKey($guestId)->where('is_extra', false)->exists()) {
+            $this->addError('editNewGuest', __('An invitation needs at least one named guest. Remove the invitation instead.'));
+
+            return;
+        }
+
+        $invitation->guests()->whereKey($guestId)->delete();
+        $this->refresh();
+    }
+
+    public function removeInvitation(int $id): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->findOrFail($id);
+        $invitation->delete();
+
+        if ($this->editingId === $id) {
+            $this->editingId = null;
+            Flux::modal('edit-invitation')->close();
+        }
+
+        $this->refresh();
+        Flux::toast(text: __(':name removed.', ['name' => $invitation->name]));
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->filter = 'all';
+    }
+
+    public function setState(string $state): void
+    {
+        $this->authorize('update', $this->event);
+        $this->event->update(['state' => EventState::from($state)]);
+    }
+
+    private function refresh(): void
+    {
+        unset($this->invitations, $this->counts, $this->householdProgress, $this->activities,
+            $this->availableHouseholds, $this->availableContacts, $this->editing);
+    }
+}; ?>
+
+@php
+    $start = $event->localStartsAt();
+    $end = $event->localEndsAt();
+    $questions = $event->questions->keyBy('id');
+    $statusChoices = [...$event->offeredStatuses(), \App\Enums\GuestStatus::Pending];
+@endphp
+
+<div class="mx-auto w-full max-w-6xl space-y-8">
+    {{-- Header --}}
+    <div class="flex flex-col gap-6 md:flex-row md:items-start">
+        <x-event-cover :event="$event" class="aspect-[16/9] w-full shrink-0 rounded-xl md:w-64" />
+
+        <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <flux:heading size="xl" level="1" class="truncate">{{ $event->title }}</flux:heading>
+                <flux:dropdown>
+                    <button type="button" class="cursor-pointer" aria-label="{{ __('Change status') }}">
+                    <flux:badge size="sm" icon:trailing="chevron-down"
+                                :color="match ($event->state) { \App\Enums\EventState::Published => 'lime', \App\Enums\EventState::Cancelled => 'red', default => 'zinc' }">
+                        {{ ucfirst($event->state->value) }}
+                    </flux:badge>
+                    </button>
+                    <flux:menu>
+                        <flux:menu.item wire:click="setState('published')" icon="globe-alt">{{ __('Published — guests can reply') }}</flux:menu.item>
+                        <flux:menu.item wire:click="setState('draft')" icon="pencil-square">{{ __('Draft — hidden from guests') }}</flux:menu.item>
+                        <flux:menu.item wire:click="setState('cancelled')" icon="x-circle" variant="danger">{{ __('Cancelled') }}</flux:menu.item>
+                    </flux:menu>
+                </flux:dropdown>
+            </div>
+            <flux:text class="flex items-center gap-2">
+                <flux:icon.calendar variant="micro" />
+                {{ $start->format('l, F j, Y · g:i A') }}@if ($end) – {{ $end->isSameDay($start) ? $end->format('g:i A') : $end->format('M j, g:i A') }}@endif
+                <span class="text-zinc-400">{{ $start->format('T') }}</span>
+            </flux:text>
+            @if ($event->location_name || $event->location_address)
+                <flux:text class="flex items-center gap-2">
+                    <flux:icon.map-pin variant="micro" />
+                    {{ collect([$event->location_name, $event->location_address])->filter()->join(' · ') }}
+                </flux:text>
+            @endif
+            @if ($event->rsvp_deadline)
+                <flux:text class="flex items-center gap-2">
+                    <flux:icon.clock variant="micro" />
+                    {{ __('Reply by :date', ['date' => $event->rsvp_deadline->setTimezone($event->timezone)->format('M j')]) }}
+                </flux:text>
+            @endif
+
+            <div class="flex flex-wrap gap-2 pt-2">
+                <flux:button size="sm" icon="link" x-data
+                             x-on:click="navigator.clipboard.writeText(@js($event->publicUrl())); $flux.toast(@js(__('Shared link copied')))">
+                    {{ __('Copy shared link') }}
+                </flux:button>
+                <flux:button size="sm" icon="pencil" :href="route('events.edit', $event)" wire:navigate>{{ __('Edit') }}</flux:button>
+                <flux:button size="sm" icon="arrow-down-tray" :href="route('events.export', $event)">{{ __('Export CSV') }}</flux:button>
+            </div>
+        </div>
+    </div>
+
+    {{-- Totals --}}
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        @foreach ($event->reportedStatuses($this->counts) as $status)
+            <button type="button" wire:click="$set('filter', '{{ $status->value }}')"
+                    class="rounded-xl border p-4 text-start transition hover:border-zinc-400 {{ $filter === $status->value ? 'border-zinc-900 dark:border-white' : 'border-zinc-200 dark:border-zinc-700' }}">
+                <div class="text-3xl font-semibold tabular-nums">{{ $this->counts[$status->value] }}</div>
+                <x-guest-status :event="$event" :status="$status" class="mt-1" />
+            </button>
+        @endforeach
+        <div class="col-span-2 rounded-xl border border-zinc-200 p-4 sm:col-span-1 dark:border-zinc-700">
+            <div class="text-3xl font-semibold tabular-nums">{{ $this->householdProgress['responded'] }}<span class="text-lg text-zinc-400">/{{ $this->householdProgress['total'] }}</span></div>
+            <flux:text size="sm" class="mt-1">{{ __('households replied') }}</flux:text>
+        </div>
+    </div>
+
+    <div class="grid gap-8 lg:grid-cols-3">
+        {{-- Guest list --}}
+        <section class="space-y-4 lg:col-span-2">
+            <div class="flex flex-wrap items-center gap-3">
+                <flux:heading size="lg" class="me-auto">{{ __('Guest list') }}</flux:heading>
+                <flux:modal.trigger name="invite">
+                    <flux:button variant="primary" size="sm" icon="user-plus">{{ __('Invite') }}</flux:button>
+                </flux:modal.trigger>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search guests')" size="sm" class="max-w-56" clearable />
+                <flux:select wire:model.live="filter" size="sm" class="max-w-56">
+                    <flux:select.option value="all">{{ __('All households') }}</flux:select.option>
+                    @foreach (\App\Enums\InvitationStatus::cases() as $s)
+                        <flux:select.option :value="$s->value">{{ $s->label() }}</flux:select.option>
+                    @endforeach
+                    @foreach ($event->reportedStatuses($this->counts) as $s)
+                        <flux:select.option :value="$s->value">
+                            {{ $s === \App\Enums\GuestStatus::Pending ? __('Anyone not replied') : __('Anyone :label', ['label' => mb_strtolower($event->labelFor($s))]) }}
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+            </div>
+
+            @forelse ($this->invitations as $invitation)
+                <div wire:key="invitation-{{ $invitation->id }}" class="rounded-xl border border-zinc-200 dark:border-zinc-700">
+                    <div class="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <flux:heading class="truncate">{{ $invitation->name }}</flux:heading>
+                                <flux:badge size="sm" :color="$invitation->status->color()" variant="pill">{{ $invitation->status->label() }}</flux:badge>
+                            </div>
+                            <flux:text size="sm">
+                                {{ trans_choice(':count guest|:count guests', $invitation->guests->count()) }}
+                                @if ($invitation->extra_guests_allowed > 0)
+                                    · {{ __('may bring :n more', ['n' => $invitation->extraGuestsRemaining()]) }}
+                                @endif
+                                @if ($invitation->opened_at)
+                                    · {{ __('opened :time', ['time' => $invitation->opened_at->diffForHumans()]) }}
+                                @endif
+                            </flux:text>
+                        </div>
+                        <flux:tooltip :content="__('Copy private link')">
+                            <flux:button size="sm" variant="ghost" icon="link" x-data
+                                         x-on:click="navigator.clipboard.writeText(@js($invitation->url())); $flux.toast(@js(__('Private link for :name copied', ['name' => $invitation->name])))" />
+                        </flux:tooltip>
+                        <flux:dropdown align="end">
+                            <flux:button size="sm" variant="ghost" icon="ellipsis-horizontal" :aria-label="__('More')" />
+                            <flux:menu>
+                                <flux:menu.item icon="pencil" wire:click="editInvitation({{ $invitation->id }})">{{ __('Edit invitation') }}</flux:menu.item>
+                                <flux:menu.item icon="trash" variant="danger" wire:click="removeInvitation({{ $invitation->id }})"
+                                                wire:confirm="{{ __('Remove :name and their replies?', ['name' => $invitation->name]) }}">{{ __('Remove') }}</flux:menu.item>
+                            </flux:menu>
+                        </flux:dropdown>
+                    </div>
+
+                    <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        @foreach ($invitation->guests as $guest)
+                            <li wire:key="guest-{{ $guest->id }}" class="flex items-center gap-3 px-4 py-2.5">
+                                <flux:avatar size="xs" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-2">
+                                        <span class="truncate text-sm font-medium">{{ $guest->displayName() }}</span>
+                                        @if ($guest->is_extra)
+                                            <flux:badge size="sm" color="sky" variant="pill">{{ __('extra') }}</flux:badge>
+                                        @endif
+                                    </div>
+                                    @php
+                                        $answers = $guest->answers
+                                            ->filter(fn ($a) => filled($a->value) && $questions->has($a->event_question_id))
+                                            ->sortBy(fn ($a) => $questions[$a->event_question_id]->position)
+                                            ->map(fn ($a) => $questions[$a->event_question_id]->label.': '.($questions[$a->event_question_id]->type === \App\Enums\QuestionType::Checkbox ? ($a->value === '1' ? __('Yes') : __('No')) : $a->value));
+                                    @endphp
+                                    @if ($answers->isNotEmpty())
+                                        <div class="truncate text-xs text-zinc-500">{{ $answers->join(' · ') }}</div>
+                                    @endif
+                                </div>
+                                <flux:dropdown align="end">
+                                    <button type="button" class="cursor-pointer" aria-label="{{ __('Change reply for :name', ['name' => $guest->displayName()]) }}">
+                                        <x-guest-status :event="$event" :status="$guest->status" icon:trailing="chevron-down" />
+                                    </button>
+                                    <flux:menu>
+                                        <flux:menu.heading>{{ __('Record a reply') }}</flux:menu.heading>
+                                        @foreach ($statusChoices as $choice)
+                                            <flux:menu.item wire:click="setStatus({{ $guest->id }}, '{{ $choice->value }}')"
+                                                            :icon="$guest->status === $choice ? 'check' : null">
+                                                {{ $event->labelFor($choice) }}
+                                            </flux:menu.item>
+                                        @endforeach
+                                    </flux:menu>
+                                </flux:dropdown>
+                            </li>
+                        @endforeach
+                    </ul>
+
+                    @if ($invitation->latestMessage)
+                        <div class="flex gap-2 border-t border-zinc-100 px-4 py-3 text-sm italic text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">
+                            <flux:icon.chat-bubble-left variant="micro" class="mt-0.5 shrink-0 text-zinc-400" />
+                            “{{ $invitation->latestMessage->message }}”
+                        </div>
+                    @endif
+                </div>
+            @empty
+                <div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+                    @if ($search !== '' || $filter !== 'all')
+                        <flux:text>{{ __('No households match.') }}</flux:text>
+                        <flux:button size="sm" variant="ghost" wire:click="clearFilters" class="mt-2">{{ __('Clear filters') }}</flux:button>
+                    @else
+                        <flux:icon.user-group class="mx-auto size-8 text-zinc-400" />
+                        <flux:heading class="mt-2">{{ __('No one is invited yet') }}</flux:heading>
+                        <flux:text>{{ __('Invite a household or a few people to get started.') }}</flux:text>
+                    @endif
+                </div>
+            @endforelse
+        </section>
+
+        {{-- Activity --}}
+        <aside class="space-y-4">
+            <flux:heading size="lg">{{ __('Activity') }}</flux:heading>
+            @forelse ($this->activities as $activity)
+                <div wire:key="activity-{{ $activity->id }}" class="flex gap-3 text-sm">
+                    <div class="mt-1.5 size-2 shrink-0 rounded-full {{ match ($activity->to_status) { \App\Enums\GuestStatus::Attending => 'bg-lime-500', \App\Enums\GuestStatus::Maybe => 'bg-amber-400', \App\Enums\GuestStatus::Declined => 'bg-rose-400', default => 'bg-zinc-300' } }}"></div>
+                    <div class="min-w-0">
+                        @if ($activity->to_status)
+                            <span class="font-medium">{{ $activity->guest?->displayName() ?? $activity->invitation->name }}</span>
+                            <span class="text-zinc-500">→</span> {{ $event->labelFor($activity->to_status) }}
+                        @elseif ($activity->message)
+                            <span class="font-medium">{{ $activity->invitation->name }}</span>:
+                            <span class="italic">{{ $activity->message }}</span>
+                        @endif
+                        <div class="text-xs text-zinc-500">
+                            {{ $activity->created_at?->diffForHumans() }}@if ($activity->actor === \App\Enums\RsvpActor::Host) · {{ __('by you') }}@endif
+                        </div>
+                    </div>
+                </div>
+            @empty
+                <flux:text size="sm">{{ __('Replies will show up here.') }}</flux:text>
+            @endforelse
+        </aside>
+    </div>
+
+    {{-- Invite modal --}}
+    <flux:modal name="invite" class="w-full max-w-lg">
+        <form wire:submit="invite" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Invite') }}</flux:heading>
+                <flux:text>{{ __('Each invitation gets its own private link, and every person on it replies individually.') }}</flux:text>
+            </div>
+
+            <flux:radio.group wire:model.live="inviteMode" variant="segmented">
+                <flux:radio value="household" :label="__('A household')" />
+                <flux:radio value="people" :label="__('People')" />
+            </flux:radio.group>
+
+            @if ($inviteMode === 'household')
+                @if ($this->availableHouseholds->isEmpty())
+                    <flux:callout icon="information-circle">
+                        <flux:callout.text>
+                            {{ __('All your households are invited.') }}
+                            <flux:callout.link :href="route('contacts.index')" wire:navigate>{{ __('Manage contacts') }}</flux:callout.link>
+                        </flux:callout.text>
+                    </flux:callout>
+                @else
+                    <flux:select wire:model.live="inviteHouseholdId" :label="__('Household')" :placeholder="__('Choose a household…')">
+                        @foreach ($this->availableHouseholds as $household)
+                            <flux:select.option :value="$household->id">{{ $household->name }} ({{ $household->contacts_count }})</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                @endif
+            @else
+                <div class="space-y-2">
+                    <flux:input wire:model.live.debounce.300ms="inviteContactSearch" icon="magnifying-glass" size="sm" :placeholder="__('Search contacts')" />
+                    <div class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
+                        @forelse ($this->availableContacts as $contact)
+                            <flux:checkbox wire:model="inviteContactIds" :value="$contact->id" :label="$contact->name" wire:key="pick-{{ $contact->id }}" />
+                        @empty
+                            <flux:text size="sm" class="p-1">{{ __('No contacts to pick.') }}</flux:text>
+                        @endforelse
+                    </div>
+                    <flux:error name="inviteContactIds" />
+                </div>
+                <flux:textarea wire:model="inviteNewNames" rows="2" :label="__('New people')" :description="__('One name per line. They\'ll be added to your contacts.')" />
+            @endif
+
+            <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
+                <flux:input wire:model="inviteName" :label="__('Invitation name')" :placeholder="$inviteMode === 'household' ? __('Household name') : __('e.g. Jane & John')" :badge="__('Optional')" />
+                <flux:input type="number" min="0" max="20" wire:model="inviteExtraGuests" :label="__('Extra guests')" />
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                <flux:button type="submit" variant="primary">{{ __('Invite') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    {{-- Edit invitation modal --}}
+    <flux:modal name="edit-invitation" class="w-full max-w-lg">
+        @if ($this->editing)
+            <div class="space-y-6">
+                <flux:heading size="lg">{{ __('Edit invitation') }}</flux:heading>
+
+                <form wire:submit="saveInvitation" class="space-y-4">
+                    <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
+                        <flux:input wire:model="editName" :label="__('Name')" />
+                        <flux:input type="number" min="0" max="20" wire:model="editExtraGuests" :label="__('Extra guests')" />
+                    </div>
+                    <div class="flex justify-end">
+                        <flux:button type="submit" variant="primary" size="sm">{{ __('Save') }}</flux:button>
+                    </div>
+                </form>
+
+                <flux:separator />
+
+                <div class="space-y-2">
+                    <flux:heading>{{ __('Guests') }}</flux:heading>
+                    @foreach ($this->editing->guests as $guest)
+                        <div class="flex items-center gap-3" wire:key="edit-guest-{{ $guest->id }}">
+                            <span class="flex-1 text-sm">{{ $guest->displayName() }}</span>
+                            <x-guest-status :event="$event" :status="$guest->status" />
+                            <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="removeGuest({{ $guest->id }})"
+                                         wire:confirm="{{ __('Remove :name from this invitation?', ['name' => $guest->displayName()]) }}" :aria-label="__('Remove')" />
+                        </div>
+                    @endforeach
+                    <form wire:submit="addGuestToInvitation" class="flex gap-2 pt-2">
+                        <flux:input wire:model="editNewGuest" size="sm" :placeholder="__('Add a person by name')" class="flex-1" />
+                        <flux:button type="submit" size="sm" icon="plus">{{ __('Add') }}</flux:button>
+                    </form>
+                    <flux:error name="editNewGuest" />
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+</div>

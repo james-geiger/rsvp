@@ -22,7 +22,7 @@ class EventFactory extends Factory
             'starts_at' => fake()->dateTimeBetween('+1 week', '+2 months'),
             'timezone' => 'America/Chicago',
             'location_name' => fake()->company(),
-            'location_address' => fake()->address(),
+            'location_address' => fake()->streetAddress().', '.fake()->city(),
             'state' => EventState::Published,
         ];
     }

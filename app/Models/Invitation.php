@@ -7,11 +7,13 @@ use App\Enums\InvitationStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\InvitationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 /**
@@ -79,6 +81,14 @@ class Invitation extends Model
         };
     }
 
+    /**
+     * This household's private RSVP link.
+     */
+    public function url(): string
+    {
+        return url('/i/'.$this->token);
+    }
+
     public function extraGuestsRemaining(): int
     {
         return max(0, $this->extra_guests_allowed - $this->guests->where('is_extra', true)->count());
@@ -106,6 +116,19 @@ class Invitation extends Model
     public function guests(): HasMany
     {
         return $this->hasMany(Guest::class)->orderBy('is_extra')->orderBy('id');
+    }
+
+    /**
+     * The most recent message the household left for the host.
+     *
+     * @return HasOne<RsvpActivity, $this>
+     */
+    public function latestMessage(): HasOne
+    {
+        return $this->hasOne(RsvpActivity::class)->ofMany(
+            ['id' => 'max'],
+            fn (Builder $query) => $query->whereNotNull('message')->where('actor', 'guest'),
+        );
     }
 
     /**

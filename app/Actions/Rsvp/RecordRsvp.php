@@ -65,7 +65,7 @@ class RecordRsvp
             }
 
             $status = $this->status($row['status'] ?? null, "guests.$guestId.status", $actor, $invitation);
-            $answers = $this->answers($row['answers'] ?? [], "guests.$guestId.answers", $status, $questions);
+            $answers = $this->answers($row['answers'] ?? [], "guests.$guestId.answers", $status, $questions, $actor);
             $name = $guest->is_extra && array_key_exists('name', $row) ? $this->cleanName($row['name']) : $guest->name;
             $updates[] = [$guest, $status, $answers, $name];
         }
@@ -74,7 +74,7 @@ class RecordRsvp
 
         foreach ($input['extra_guests'] ?? [] as $i => $row) {
             $status = $this->status($row['status'] ?? null, "extra_guests.$i.status", $actor, $invitation);
-            $answers = $this->answers($row['answers'] ?? [], "extra_guests.$i.answers", $status, $questions);
+            $answers = $this->answers($row['answers'] ?? [], "extra_guests.$i.answers", $status, $questions, $actor);
             $additions[] = [$this->cleanName($row['name'] ?? null), $status, $answers];
         }
 
@@ -168,13 +168,15 @@ class RecordRsvp
     }
 
     /**
-     * Validate answers against the event's questions. Required questions apply only to attending guests.
+     * Validate answers against the event's questions. Required questions apply only when a guest
+     * marks themself as attending; a host recording a reply on someone's behalf may not know the answers.
      *
      * @param  Collection<int, EventQuestion>  $questions
      * @return array<int, string|null>
      */
-    private function answers(mixed $given, string $key, GuestStatus $status, Collection $questions): array
+    private function answers(mixed $given, string $key, GuestStatus $status, Collection $questions, RsvpActor $actor): array
     {
+        $enforceRequired = $status === GuestStatus::Attending && $actor === RsvpActor::Guest;
         $given = is_array($given) ? $given : [];
         $clean = [];
 
@@ -186,7 +188,7 @@ class RecordRsvp
 
         foreach ($questions as $question) {
             if (! array_key_exists($question->id, $given)) {
-                if ($question->required && $status === GuestStatus::Attending) {
+                if ($question->required && $enforceRequired) {
                     $this->errors["$key.{$question->id}"] = "{$question->label} is required.";
                 }
 
@@ -206,7 +208,7 @@ class RecordRsvp
                 continue;
             }
 
-            if ($question->required && $status === GuestStatus::Attending && in_array($value, ['', '0'], true)) {
+            if ($question->required && $enforceRequired && in_array($value, ['', '0'], true)) {
                 $this->errors["$key.{$question->id}"] = "{$question->label} is required.";
 
                 continue;

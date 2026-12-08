@@ -100,3 +100,10 @@ test('hosts cannot invite another host\'s contacts', function () {
 
     app(CreateInvitation::class)->handle($event, 'Nope', [$stranger]);
 })->throws(InvalidArgumentException::class);
+
+test('statuses turned off after guests chose them are still reported to the host', function () {
+    $event = Event::factory()->responseOptions(['attending' => 'Yes', 'declined' => 'No'])->create();
+
+    expect($event->reportedStatuses(['maybe' => 0]))->toBe([GuestStatus::Attending, GuestStatus::Declined, GuestStatus::Pending])
+        ->and($event->reportedStatuses(['maybe' => 2]))->toBe([GuestStatus::Attending, GuestStatus::Maybe, GuestStatus::Declined, GuestStatus::Pending]);
+});

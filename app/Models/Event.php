@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -100,6 +101,23 @@ class Event extends Model
         )));
     }
 
+    /**
+     * Statuses to report to the host: everything offered, any status guests chose before an
+     * option was turned off, and "no response" last.
+     *
+     * @param  array<string, int>  $counts  as returned by statusCounts()
+     * @return list<GuestStatus>
+     */
+    public function reportedStatuses(array $counts): array
+    {
+        return array_values(array_filter(
+            [...GuestStatus::offerable(), GuestStatus::Pending],
+            fn (GuestStatus $status) => $status === GuestStatus::Pending
+                || $this->offers($status)
+                || ($counts[$status->value] ?? 0) > 0,
+        ));
+    }
+
     public function offers(GuestStatus $status): bool
     {
         return in_array($status, $this->offeredStatuses(), true);
@@ -114,6 +132,29 @@ class Event extends Model
         }
 
         return $status->defaultLabel();
+    }
+
+    public function localStartsAt(): CarbonImmutable
+    {
+        return $this->starts_at->setTimezone($this->timezone);
+    }
+
+    public function localEndsAt(): ?CarbonImmutable
+    {
+        return $this->ends_at?->setTimezone($this->timezone);
+    }
+
+    public function coverUrl(): ?string
+    {
+        return $this->cover_image_path ? Storage::disk('public')->url($this->cover_image_path) : null;
+    }
+
+    /**
+     * The shared link anyone can use; guests find their invitation by name.
+     */
+    public function publicUrl(): string
+    {
+        return url('/e/'.$this->public_token);
     }
 
     public function isAcceptingResponses(): bool
