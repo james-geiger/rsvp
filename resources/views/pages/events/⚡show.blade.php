@@ -502,7 +502,7 @@ new class extends Component {
                                 $hasDetails = $questions->isNotEmpty() || $guest->responded_at;
                             @endphp
                             <li wire:key="guest-{{ $guest->id }}" x-data="{ open: false }" class="px-4">
-                                <div class="flex items-center gap-3 py-2.5">
+                                <div class="flex items-start gap-3 py-2.5">
                                     <flux:avatar size="xs" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
 
                                     @if ($hasDetails)
@@ -512,7 +512,7 @@ new class extends Component {
                                     @else
                                         <div class="min-w-0 flex-1">
                                     @endif
-                                        <div class="flex min-w-0 items-center gap-1.5">
+                                        <div class="flex h-6 min-w-0 items-center gap-1.5">
                                             <span class="min-w-0 truncate text-sm font-medium group-hover:underline">{{ $guest->displayName() }}</span>
                                             @if ($guest->is_extra)
                                                 <x-chip color="sky">{{ __('extra') }}</x-chip>
@@ -523,7 +523,9 @@ new class extends Component {
                                             @endif
                                         </div>
                                         @if ($summary->isNotEmpty())
-                                            <div class="truncate text-xs text-zinc-500" x-show="! (open || expandAll)">{{ $summary->join(' · ') }}</div>
+                                            <div x-show="! (open || expandAll)" x-collapse>
+                                                <div class="truncate text-xs text-zinc-500">{{ $summary->join(' · ') }}</div>
+                                            </div>
                                         @endif
                                     @if ($hasDetails)
                                         </button>
@@ -531,7 +533,7 @@ new class extends Component {
                                         </div>
                                     @endif
 
-                                    <flux:dropdown align="end">
+                                    <flux:dropdown align="end" class="flex h-6 items-center">
                                         <button type="button" class="cursor-pointer" aria-label="{{ __('Change reply for :name', ['name' => $guest->displayName()]) }}">
                                             <x-guest-status :event="$event" :status="$guest->status" chevron />
                                         </button>
