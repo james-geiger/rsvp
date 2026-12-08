@@ -45,8 +45,14 @@
                     {{ $start->format('T') }}
                 </div>
                 <div class="mt-2 flex flex-wrap gap-2">
-                    <flux:button size="xs" icon="calendar" :href="$event->calendarUrl()">{{ __('Add to Calendar') }}</flux:button>
-                    <flux:button size="xs" variant="ghost" :href="$event->googleCalendarUrl($calendarDetailsUrl)" target="_blank" rel="noopener">{{ __('Google Calendar') }}</flux:button>
+                    <flux:dropdown position="bottom" align="start">
+                        <flux:button size="xs" icon="calendar" icon:trailing="chevron-down">{{ __('Add to calendar') }}</flux:button>
+
+                        <flux:menu>
+                            <flux:menu.item icon="arrow-down-tray" :href="$event->calendarUrl()">{{ __('Apple Calendar / Outlook') }}</flux:menu.item>
+                            <flux:menu.item icon="arrow-top-right-on-square" :href="$event->googleCalendarUrl($calendarDetailsUrl)" target="_blank" rel="noopener">{{ __('Google Calendar') }}</flux:menu.item>
+                        </flux:menu>
+                    </flux:dropdown>
                 </div>
             </div>
         </div>
