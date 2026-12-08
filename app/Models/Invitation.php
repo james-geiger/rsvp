@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\GuestStatus;
+use App\Enums\InvitationStatus;
+use Carbon\CarbonImmutable;
+use Database\Factories\InvitationFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
+
+/**
+ * The unit a host invites: one household (or individual) with its guests.
+ *
+ * @property int $id
+ * @property int $event_id
+ * @property int|null $household_id
+ * @property string $name
+ * @property string $token
+ * @property int $extra_guests_allowed
+ * @property CarbonImmutable|null $sent_at
+ * @property CarbonImmutable|null $opened_at
+ * @property CarbonImmutable|null $last_reminded_at
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
+ * @property-read InvitationStatus $status
+ */
+#[Fillable(['household_id', 'name', 'extra_guests_allowed', 'sent_at', 'opened_at', 'last_reminded_at'])]
+class Invitation extends Model
+{
+    /** @use HasFactory<InvitationFactory> */
+    use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::creating(function (Invitation $invitation): void {
+            $invitation->token ??= Str::random(24);
+
+            if (! array_key_exists('extra_guests_allowed', $invitation->getAttributes())) {
+                $invitation->extra_guests_allowed = $invitation->event->default_extra_guests;
+            }
+        });
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'extra_guests_allowed' => 'integer',
+            'sent_at' => 'datetime',
+            'opened_at' => 'datetime',
+            'last_reminded_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * Whether the household has responded, judged by its named (non-extra) guests.
+     *
+     * @return Attribute<InvitationStatus, never>
+     */
+    protected function status(): Attribute
+    {
+        return Attribute::get(fn (): InvitationStatus => $this->deriveStatus());
+    }
+
+    private function deriveStatus(): InvitationStatus
+    {
+        $named = $this->guests->where('is_extra', false);
+        $pending = $named->where('status', GuestStatus::Pending)->count();
+
+        return match (true) {
+            $named->isEmpty(), $pending === $named->count() => InvitationStatus::NotResponded,
+            $pending === 0 => InvitationStatus::Complete,
+            default => InvitationStatus::Partial,
+        };
+    }
+
+    public function extraGuestsRemaining(): int
+    {
+        return max(0, $this->extra_guests_allowed - $this->guests->where('is_extra', true)->count());
+    }
+
+    /**
+     * @return BelongsTo<Event, $this>
+     */
+    public function event(): BelongsTo
+    {
+        return $this->belongsTo(Event::class);
+    }
+
+    /**
+     * @return BelongsTo<Household, $this>
+     */
+    public function household(): BelongsTo
+    {
+        return $this->belongsTo(Household::class);
+    }
+
+    /**
+     * @return HasMany<Guest, $this>
+     */
+    public function guests(): HasMany
+    {
+        return $this->hasMany(Guest::class)->orderBy('is_extra')->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<RsvpActivity, $this>
+     */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(RsvpActivity::class)->latest('id');
+    }
+}

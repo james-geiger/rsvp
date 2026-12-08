@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\EventState;
+use App\Enums\GuestStatus;
+use Carbon\CarbonImmutable;
+use Database\Factories\EventFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Str;
+
+/**
+ * @property int $id
+ * @property int $user_id
+ * @property string $title
+ * @property string|null $description
+ * @property CarbonImmutable $starts_at
+ * @property CarbonImmutable|null $ends_at
+ * @property string $timezone
+ * @property string|null $location_name
+ * @property string|null $location_address
+ * @property string|null $cover_image_path
+ * @property string|null $theme
+ * @property EventState $state
+ * @property CarbonImmutable|null $rsvp_deadline
+ * @property list<array{status: string, label: string}> $response_options
+ * @property int $default_extra_guests
+ * @property bool $show_guest_list
+ * @property string $public_token
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
+ */
+#[Fillable([
+    'title', 'description', 'starts_at', 'ends_at', 'timezone', 'location_name',
+    'location_address', 'cover_image_path', 'theme', 'state', 'rsvp_deadline',
+    'response_options', 'default_extra_guests', 'show_guest_list',
+])]
+class Event extends Model
+{
+    /** @use HasFactory<EventFactory> */
+    use HasFactory;
+
+    protected $attributes = [
+        'state' => 'draft',
+        'timezone' => 'UTC',
+        'default_extra_guests' => 0,
+        'show_guest_list' => false,
+    ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Event $event): void {
+            $event->public_token ??= Str::random(24);
+
+            if (empty($event->response_options)) {
+                $event->response_options = self::defaultResponseOptions();
+            }
+        });
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'starts_at' => 'datetime',
+            'ends_at' => 'datetime',
+            'rsvp_deadline' => 'datetime',
+            'state' => EventState::class,
+            'response_options' => 'array',
+            'default_extra_guests' => 'integer',
+            'show_guest_list' => 'boolean',
+        ];
+    }
+
+    /**
+     * @return list<array{status: string, label: string}>
+     */
+    public static function defaultResponseOptions(): array
+    {
+        return array_map(
+            fn (GuestStatus $status) => ['status' => $status->value, 'label' => $status->defaultLabel()],
+            GuestStatus::offerable(),
+        );
+    }
+
+    /**
+     * The statuses guests may choose for this event, in display order.
+     *
+     * @return list<GuestStatus>
+     */
+    public function offeredStatuses(): array
+    {
+        return array_values(array_filter(array_map(
+            fn (array $option) => GuestStatus::tryFrom($option['status']),
+            $this->response_options,
+        )));
+    }
+
+    public function offers(GuestStatus $status): bool
+    {
+        return in_array($status, $this->offeredStatuses(), true);
+    }
+
+    public function labelFor(GuestStatus $status): string
+    {
+        foreach ($this->response_options as $option) {
+            if ($option['status'] === $status->value && $option['label'] !== '') {
+                return $option['label'];
+            }
+        }
+
+        return $status->defaultLabel();
+    }
+
+    public function isAcceptingResponses(): bool
+    {
+        return $this->state->acceptsResponses()
+            && ($this->rsvp_deadline === null || $this->rsvp_deadline->isFuture());
+    }
+
+    /**
+     * Guest counts for every status, including zeros, from a single grouped query.
+     *
+     * @return array<string, int>
+     */
+    public function statusCounts(): array
+    {
+        $counts = array_fill_keys(array_map(fn (GuestStatus $s) => $s->value, GuestStatus::cases()), 0);
+
+        $rows = $this->guests()
+            ->toBase()
+            ->reorder()
+            ->selectRaw('guests.status as status, count(*) as aggregate')
+            ->groupBy('guests.status')
+            ->pluck('aggregate', 'status');
+
+        foreach ($rows as $status => $aggregate) {
+            $counts[(string) $status] = (int) $aggregate;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function host(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
+     * @return HasMany<Invitation, $this>
+     */
+    public function invitations(): HasMany
+    {
+        return $this->hasMany(Invitation::class);
+    }
+
+    /**
+     * @return HasManyThrough<Guest, Invitation, $this>
+     */
+    public function guests(): HasManyThrough
+    {
+        return $this->hasManyThrough(Guest::class, Invitation::class);
+    }
+
+    /**
+     * @return HasMany<EventQuestion, $this>
+     */
+    public function questions(): HasMany
+    {
+        return $this->hasMany(EventQuestion::class)->orderBy('position');
+    }
+}
