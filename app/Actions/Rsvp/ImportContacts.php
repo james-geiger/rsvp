@@ -75,7 +75,8 @@ class ImportContacts
                         $stats['households'] += $households[$householdName]->wasRecentlyCreated ? 1 : 0;
                     }
 
-                    $households[$householdName]->contacts()->syncWithoutDetaching([$contact->id]);
+                    // A contact is in one household; a later row moves them.
+                    $contact->forceFill(['household_id' => $households[$householdName]->id])->save();
                 }
             }
 

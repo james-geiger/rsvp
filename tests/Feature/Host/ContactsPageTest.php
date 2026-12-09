@@ -29,13 +29,13 @@ test('a host adds a contact to a household and edits it', function () {
         ->call('newContact')
         ->set('name', ' Jane Smith ')
         ->set('email', 'jane@example.com')
-        ->set('contactHouseholdIds', [$household->id])
+        ->set('contactHouseholdId', $household->id)
         ->call('saveContact')
         ->assertHasNoErrors();
 
     $jane = $this->host->contacts()->sole();
     expect($jane->name)->toBe('Jane Smith')
-        ->and($jane->households->modelKeys())->toBe([$household->id]);
+        ->and($jane->household_id)->toBe($household->id);
 
     Livewire::test('pages::contacts.index')
         ->call('editContact', $jane->id)
@@ -44,12 +44,51 @@ test('a host adds a contact to a household and edits it', function () {
         ->call('saveContact')
         ->assertHasErrors('email')
         ->set('email', '')
-        ->set('contactHouseholdIds', [])
+        ->set('contactHouseholdId', null)
         ->call('saveContact')
         ->assertHasNoErrors();
 
     expect($jane->fresh()->email)->toBeNull()
-        ->and($jane->households()->count())->toBe(0);
+        ->and($jane->fresh()->household_id)->toBeNull();
+});
+
+test('a contact can only be put in one of the host\'s own households', function () {
+    $foreign = Household::factory()->create();
+
+    Livewire::test('pages::contacts.index')
+        ->call('newContact')
+        ->set('name', 'Jane Smith')
+        ->set('contactHouseholdId', $foreign->id)
+        ->call('saveContact')
+        ->assertHasErrors('contactHouseholdId');
+
+    expect($this->host->contacts()->exists())->toBeFalse();
+});
+
+test('adding someone to a household moves them out of their old one', function () {
+    $smiths = Household::factory()->for($this->host, 'owner')->create(['name' => 'The Smiths']);
+    $jones = Household::factory()->for($this->host, 'owner')->create(['name' => 'The Joneses']);
+    $ava = $smiths->contacts()->save(Contact::factory()->for($this->host, 'owner')->make(['name' => 'Ava']));
+    $ben = $smiths->contacts()->save(Contact::factory()->for($this->host, 'owner')->make(['name' => 'Ben']));
+
+    Livewire::test('pages::contacts.index')
+        ->call('editHousehold', $jones->id)
+        ->assertSee('In The Smiths — choosing moves them here')
+        ->set('memberIds', [$ava->id])
+        ->call('saveHousehold')
+        ->assertHasNoErrors();
+
+    expect($ava->fresh()->household_id)->toBe($jones->id)
+        ->and($ben->fresh()->household_id)->toBe($smiths->id);
+
+    // Unticking a member leaves them in no household.
+    Livewire::test('pages::contacts.index')
+        ->call('editHousehold', $smiths->id)
+        ->set('memberIds', [])->call('saveHousehold')->assertHasErrors('memberIds')
+        ->set('memberIds', [$ava->id])->call('saveHousehold')->assertHasNoErrors();
+
+    expect($ava->fresh()->household_id)->toBe($smiths->id)
+        ->and($ben->fresh()->household_id)->toBeNull();
 });
 
 test('a host builds a household from contacts', function () {
@@ -87,7 +126,7 @@ test('hosts cannot edit or delete another host\'s records', function () {
 
 test('deleting a household keeps its contacts', function () {
     $household = Household::factory()->for($this->host, 'owner')->create();
-    $household->contacts()->attach(Contact::factory()->for($this->host, 'owner')->create());
+    $household->contacts()->save(Contact::factory()->for($this->host, 'owner')->make());
 
     Livewire::test('pages::contacts.index')->call('deleteHousehold', $household->id);
 

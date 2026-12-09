@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -35,11 +34,11 @@ class Household extends Model
     }
 
     /**
-     * @return BelongsToMany<Contact, $this>
+     * @return HasMany<Contact, $this>
      */
-    public function contacts(): BelongsToMany
+    public function contacts(): HasMany
     {
-        return $this->belongsToMany(Contact::class);
+        return $this->hasMany(Contact::class);
     }
 
     /**

@@ -134,7 +134,7 @@ test('editing reorders, updates and removes questions', function () {
 
 test('a host invites a saved household with an extra-guest allowance', function () {
     $household = Household::factory()->for($this->host, 'owner')->create(['name' => 'The Nguyens']);
-    $household->contacts()->attach($this->host->contacts()->create(['name' => 'Bao Nguyen']));
+    $household->contacts()->save($this->host->contacts()->make(['name' => 'Bao Nguyen']));
 
     Livewire::test('pages::events.show', ['event' => $this->event])
         ->set('inviteMode', 'household')

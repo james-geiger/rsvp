@@ -7,6 +7,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -32,8 +33,7 @@ new #[Title('Contacts')] class extends Component {
 
     public string $notes = '';
 
-    /** @var list<int> */
-    public array $contactHouseholdIds = [];
+    public ?int $contactHouseholdId = null;
 
     // Household modal
     public ?int $householdId = null;
@@ -70,7 +70,7 @@ new #[Title('Contacts')] class extends Component {
     public function contacts(): Collection
     {
         return Auth::user()->contacts()
-            ->with('households')
+            ->with('household')
             ->when($this->search !== '', fn (Builder $q) => $q->where(fn (Builder $q) => $q
                 ->where('name', 'like', "%{$this->search}%")
                 ->orWhere('email', 'like', "%{$this->search}%")))
@@ -85,6 +85,7 @@ new #[Title('Contacts')] class extends Component {
     public function memberChoices(): Collection
     {
         return Auth::user()->contacts()
+            ->with('household')
             ->when($this->memberSearch !== '', fn (Builder $q) => $q->where('name', 'like', "%{$this->memberSearch}%"))
             ->orderBy('name')
             ->limit(100)
@@ -93,20 +94,20 @@ new #[Title('Contacts')] class extends Component {
 
     public function newContact(): void
     {
-        $this->reset('contactId', 'name', 'email', 'phone', 'notes', 'contactHouseholdIds');
+        $this->reset('contactId', 'name', 'email', 'phone', 'notes', 'contactHouseholdId');
         $this->resetValidation();
         Flux::modal('contact')->show();
     }
 
     public function editContact(int $id): void
     {
-        $contact = Auth::user()->contacts()->with('households')->findOrFail($id);
+        $contact = Auth::user()->contacts()->findOrFail($id);
         $this->contactId = $contact->id;
         $this->name = $contact->name;
         $this->email = (string) $contact->email;
         $this->phone = (string) $contact->phone;
         $this->notes = (string) $contact->notes;
-        $this->contactHouseholdIds = $contact->households->modelKeys();
+        $this->contactHouseholdId = $contact->household_id;
         $this->resetValidation();
         Flux::modal('contact')->show();
     }
@@ -118,7 +119,7 @@ new #[Title('Contacts')] class extends Component {
             'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'contactHouseholdIds.*' => ['integer', Rule::exists('households', 'id')->where('user_id', Auth::id())],
+            'contactHouseholdId' => ['nullable', 'integer', Rule::exists('households', 'id')->where('user_id', Auth::id())],
         ]);
 
         $contact = $this->contactId
@@ -130,8 +131,9 @@ new #[Title('Contacts')] class extends Component {
             'email' => $data['email'] ?: null,
             'phone' => $data['phone'] ?: null,
             'notes' => $data['notes'] ?: null,
-        ])->save();
-        $contact->households()->sync($this->contactHouseholdIds);
+        ]);
+        $contact->household_id = $this->contactHouseholdId; // validated as the host's own
+        $contact->save();
 
         $this->refresh();
         Flux::modal('contact')->close();
@@ -177,8 +179,13 @@ new #[Title('Contacts')] class extends Component {
             ? Auth::user()->households()->findOrFail($this->householdId)
             : Auth::user()->households()->make();
 
-        $household->fill(['name' => trim($this->householdName)])->save();
-        $household->contacts()->sync($this->memberIds);
+        DB::transaction(function () use ($household): void {
+            $household->fill(['name' => trim($this->householdName)])->save();
+
+            // Members leaving go to no household; members joining move here from any other.
+            $household->contacts()->whereNotIn('id', $this->memberIds)->update(['household_id' => null]);
+            Auth::user()->contacts()->whereIn('id', $this->memberIds)->update(['household_id' => $household->id]);
+        });
 
         $this->refresh();
         Flux::modal('household')->close();
@@ -274,7 +281,7 @@ new #[Title('Contacts')] class extends Component {
                             <flux:table.row :key="'contact-'.$contact->id">
                                 <flux:table.cell variant="strong">{{ $contact->name }}</flux:table.cell>
                                 <flux:table.cell class="max-sm:hidden">{{ $contact->email }}</flux:table.cell>
-                                <flux:table.cell>{{ $contact->households->pluck('name')->join(', ') }}</flux:table.cell>
+                                <flux:table.cell>{{ $contact->household?->name }}</flux:table.cell>
                                 <flux:table.cell align="end">
                                     <flux:button size="xs" variant="ghost" icon="pencil" wire:click="editContact({{ $contact->id }})" :aria-label="__('Edit')" />
                                     <flux:button size="xs" variant="ghost" icon="trash" wire:click="deleteContact({{ $contact->id }})"
@@ -297,11 +304,12 @@ new #[Title('Contacts')] class extends Component {
             <flux:input wire:model="phone" :label="__('Phone')" :badge="__('Optional')" />
             <flux:textarea wire:model="notes" rows="2" :label="__('Notes')" :badge="__('Optional')" />
             @if (Auth::user()->households()->exists())
-                <flux:checkbox.group wire:model="contactHouseholdIds" :label="__('Households')">
+                <flux:select wire:model="contactHouseholdId" :label="__('Household')">
+                    <flux:select.option value="">{{ __('None') }}</flux:select.option>
                     @foreach (Auth::user()->households()->orderBy('name')->get() as $household)
-                        <flux:checkbox :value="$household->id" :label="$household->name" />
+                        <flux:select.option :value="$household->id">{{ $household->name }}</flux:select.option>
                     @endforeach
-                </flux:checkbox.group>
+                </flux:select>
             @endif
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
@@ -320,7 +328,11 @@ new #[Title('Contacts')] class extends Component {
                 <flux:input wire:model.live.debounce.300ms="memberSearch" size="sm" icon="magnifying-glass" :placeholder="__('Search contacts')" />
                 <div class="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
                     @forelse ($this->memberChoices as $contact)
-                        <flux:checkbox wire:model="memberIds" :value="$contact->id" :label="$contact->name" wire:key="member-{{ $contact->id }}" />
+                        <flux:checkbox wire:model="memberIds" :value="$contact->id" wire:key="member-{{ $contact->id }}"
+                                       :label="$contact->name"
+                                       :description="$contact->household_id && $contact->household_id !== $householdId
+                                           ? __('In :household — choosing moves them here', ['household' => $contact->household->name])
+                                           : null" />
                     @empty
                         <flux:text size="sm" class="p-1">{{ __('Add contacts first.') }}</flux:text>
                     @endforelse

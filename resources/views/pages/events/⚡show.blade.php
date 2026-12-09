@@ -303,12 +303,10 @@ new class extends Component {
         $invitation = $this->event->invitations()->findOrFail($this->editingId);
         $this->validate(['editNewGuest' => ['required', 'string', 'max:255']]);
 
-        $contact = Auth::user()->contacts()->create(['name' => trim($this->editNewGuest)]);
+        $contact = Auth::user()->contacts()->make(['name' => trim($this->editNewGuest)]);
+        $contact->household_id = $invitation->household_id; // joins the invited household, if any
+        $contact->save();
         $invitation->guests()->create(['contact_id' => $contact->id, 'name' => $contact->name]);
-
-        if ($invitation->household_id) {
-            $invitation->household?->contacts()->syncWithoutDetaching([$contact->id]);
-        }
 
         $this->editNewGuest = '';
         $this->refresh();

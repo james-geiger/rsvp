@@ -46,7 +46,7 @@ class DatabaseSeeder extends Seeder
             $household = $host->households()->create(['name' => $name]);
 
             foreach ($members as $member) {
-                $household->contacts()->attach($host->contacts()->create(['name' => $member]));
+                $household->contacts()->save($host->contacts()->make(['name' => $member]));
             }
 
             $invitations[$name] = $invite->forHousehold($event, $household);

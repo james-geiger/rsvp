@@ -74,7 +74,7 @@ test('a household invitation creates one guest per contact', function () {
     $host = User::factory()->create();
     $event = Event::factory()->for($host, 'host')->create();
     $household = Household::factory()->for($host, 'owner')->create(['name' => 'The Smiths']);
-    $household->contacts()->attach(Contact::factory()->for($host, 'owner')->count(3)->create());
+    $household->contacts()->saveMany(Contact::factory()->for($host, 'owner')->count(3)->make());
 
     $invitation = app(CreateInvitation::class)->forHousehold($event, $household, extraGuestsAllowed: 1);
 

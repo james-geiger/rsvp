@@ -8,9 +8,18 @@ return new class extends Migration
 {
     public function up(): void
     {
+        Schema::create('households', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        // A contact belongs to at most one household; deleting the household keeps its contacts.
         Schema::create('contacts', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('household_id')->nullable()->constrained()->nullOnDelete();
             $table->string('name');
             $table->string('email')->nullable();
             $table->string('phone')->nullable();
@@ -19,25 +28,11 @@ return new class extends Migration
 
             $table->index(['user_id', 'name']);
         });
-
-        Schema::create('households', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->string('name');
-            $table->timestamps();
-        });
-
-        Schema::create('contact_household', function (Blueprint $table) {
-            $table->foreignId('household_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('contact_id')->constrained()->cascadeOnDelete();
-            $table->primary(['household_id', 'contact_id']);
-        });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('contact_household');
-        Schema::dropIfExists('households');
         Schema::dropIfExists('contacts');
+        Schema::dropIfExists('households');
     }
 };

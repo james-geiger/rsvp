@@ -8,13 +8,13 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
  * An entry in a host's address book.
  *
  * @property int $id
  * @property int $user_id
+ * @property int|null $household_id
  * @property string $name
  * @property string|null $email
  * @property string|null $phone
@@ -37,10 +37,13 @@ class Contact extends Model
     }
 
     /**
-     * @return BelongsToMany<Household, $this>
+     * The one household this contact belongs to, if any. Set household_id directly, after
+     * checking the household belongs to the same host; it is not mass assignable.
+     *
+     * @return BelongsTo<Household, $this>
      */
-    public function households(): BelongsToMany
+    public function household(): BelongsTo
     {
-        return $this->belongsToMany(Household::class);
+        return $this->belongsTo(Household::class);
     }
 }
