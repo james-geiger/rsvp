@@ -123,10 +123,8 @@ test('invitations without an allowance cannot add guests', function () {
 
 test('an extra guest can be renamed or removed, freeing the slot', function () {
     $invitation = household(guests: 1, extras: 1);
-    $invitation = rsvp($invitation, ['extra_guests' => [['status' => 'attending']]]);
+    $invitation = rsvp($invitation, ['extra_guests' => [['name' => 'Sam Lee', 'status' => 'attending']]]);
     $extra = $invitation->guests->firstWhere('is_extra', true);
-
-    expect($extra->displayName())->toBe("Guest of {$invitation->name}");
 
     $invitation = rsvp($invitation, ['guests' => [$extra->id => ['status' => 'attending', 'name' => 'Sam']]]);
     expect($invitation->guests->firstWhere('is_extra', true)->name)->toBe('Sam');
@@ -189,7 +187,7 @@ test('answers are validated against the question type', function () {
 
     $invitation = rsvp($invitation, [
         'guests' => [$guest->id => ['status' => 'attending', 'answers' => [$shuttle->id => 'on']]],
-        'extra_guests' => [['status' => 'attending', 'answers' => [$meal->id => 'Fish']]],
+        'extra_guests' => [['name' => 'Sam Lee', 'status' => 'attending', 'answers' => [$meal->id => 'Fish']]],
     ]);
 
     expect($guest->answers()->sole()->value)->toBe('1')
@@ -213,7 +211,7 @@ test('guests cannot respond to draft events or after the deadline, but hosts can
 
 test('an unlimited allowance takes any number of extra guests, up to the safety cap', function () {
     $invitation = household(extras: null);
-    $extras = fn (int $n) => ['extra_guests' => array_fill(0, $n, ['status' => 'attending'])];
+    $extras = fn (int $n) => ['extra_guests' => array_fill(0, $n, ['name' => 'Plus One', 'status' => 'attending'])];
 
     rsvp($invitation, $extras(8));
     expect($invitation->guests()->where('is_extra', true)->count())->toBe(8);
@@ -221,4 +219,24 @@ test('an unlimited allowance takes any number of extra guests, up to the safety 
     $errors = rsvpErrors(fn () => rsvp($invitation->fresh('guests'), $extras(Invitation::MAX_EXTRA_GUESTS - 7)));
 
     expect($errors['extra_guests'][0])->toContain('up to '.Invitation::MAX_EXTRA_GUESTS);
+});
+
+test('extra guests must be named, when added and when renamed', function () {
+    $invitation = household(extras: 2);
+
+    $errors = rsvpErrors(fn () => rsvp($invitation, ['extra_guests' => [
+        ['name' => 'Sam Lee', 'status' => 'attending'],
+        ['name' => '   ', 'status' => 'attending'],
+    ]]));
+
+    expect(array_keys($errors))->toBe(['extra_guests.1.name'])
+        ->and($invitation->guests()->where('is_extra', true)->count())->toBe(0);
+
+    rsvp($invitation, ['extra_guests' => [['name' => 'Sam Lee', 'status' => 'attending']]]);
+    $sam = $invitation->guests()->firstWhere('is_extra', true);
+
+    $errors = rsvpErrors(fn () => rsvp($invitation->fresh('guests'), ['guests' => [$sam->id => ['status' => 'attending', 'name' => '']]]));
+
+    expect(array_keys($errors))->toBe(["guests.{$sam->id}.name"])
+        ->and($sam->fresh()->name)->toBe('Sam Lee');
 });

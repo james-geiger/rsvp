@@ -248,8 +248,8 @@ new class extends Component {
                         <div class="flex items-center gap-3">
                             <flux:avatar size="sm" :name="$guest->name ?: '+'" :initials="$guest->name ? null : '+'" />
                             @if ($guest->is_extra)
-                                <flux:input wire:model="guests.{{ $guest->id }}.name" size="sm" :placeholder="__('Guest\'s name (optional)')"
-                                            :aria-label="__('Guest\'s name')" class="flex-1" :disabled="$row['remove']" />
+                                <flux:input wire:model="guests.{{ $guest->id }}.name" size="sm" :placeholder="__('Guest\'s full name')"
+                                            :aria-label="__('Guest\'s name')" class="flex-1" :disabled="$row['remove']" required />
                                 <flux:button size="sm" variant="ghost" wire:click="toggleRemove({{ $guest->id }})">
                                     {{ $row['remove'] ? __('Undo') : __('Remove') }}
                                 </flux:button>
@@ -257,6 +257,9 @@ new class extends Component {
                                 <legend class="text-lg font-semibold">{{ $guest->name }}</legend>
                             @endif
                         </div>
+                        @if ($guest->is_extra)
+                            <flux:error name="guests.{{ $guest->id }}.name" />
+                        @endif
 
                         @unless ($row['remove'])
                             <x-rsvp.reply-picker :event="$event" :options="$options" :selected-classes="$selected"
@@ -274,10 +277,11 @@ new class extends Component {
                     <fieldset wire:key="new-extra-{{ $i }}" class="space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
                         <div class="flex items-center gap-3">
                             <flux:avatar size="sm" initials="+" />
-                            <flux:input wire:model="extra_guests.{{ $i }}.name" size="sm" :placeholder="__('Guest\'s name (optional)')"
-                                        :aria-label="__('Guest\'s name')" class="flex-1" />
+                            <flux:input wire:model="extra_guests.{{ $i }}.name" size="sm" :placeholder="__('Guest\'s full name')"
+                                        :aria-label="__('Guest\'s name')" class="flex-1" required />
                             <flux:button size="sm" variant="ghost" icon="x-mark" wire:click="removeExtraGuest({{ $i }})" :aria-label="__('Remove guest')" />
                         </div>
+                        <flux:error name="extra_guests.{{ $i }}.name" />
                         <x-rsvp.reply-picker :event="$event" :options="$options" :selected-classes="$selected"
                                              :model="'extra_guests.'.$i.'.status'" :value="$extra['status']" :name="'reply-new-'.$i" />
                         <flux:error name="extra_guests.{{ $i }}.status" />

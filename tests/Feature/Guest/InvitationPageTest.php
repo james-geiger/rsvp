@@ -176,3 +176,14 @@ test('with unlimited extra guests the button shows no count and stays after addi
         ->assertSee('Bring a guest')
         ->assertCount('extra_guests', 2);
 });
+
+test('a guest must name the person they bring', function () {
+    Livewire::test('pages::rsvp.invitation', ['invitation' => $this->priya])
+        ->set('guests.'.$this->priya->guests->first()->id.'.status', 'declined')
+        ->call('addExtraGuest')
+        ->set('extra_guests.0.status', 'declined')
+        ->call('save')
+        ->assertHasErrors('extra_guests.0.name')
+        ->assertSeeHtml('Enter this guest&#039;s name.')
+        ->assertDontSee('optional)');
+});

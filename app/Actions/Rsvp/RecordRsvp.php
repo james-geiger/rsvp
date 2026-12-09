@@ -20,7 +20,7 @@ use Illuminate\Validation\ValidationException;
  *   extra_guests:  [['name' => ?string, 'status' => string, 'answers' => [question_id => mixed]]]
  *   message:       ?string
  *
- * 'name' and 'remove' are honoured only for extra guests.
+ * 'name' and 'remove' are honoured only for extra guests. Extra guests must be named.
  */
 class RecordRsvp
 {
@@ -66,7 +66,9 @@ class RecordRsvp
 
             $status = $this->status($row['status'] ?? null, "guests.$guestId.status", $actor, $invitation);
             $answers = $this->answers($row['answers'] ?? [], "guests.$guestId.answers", $status, $questions, $actor);
-            $name = $guest->is_extra && array_key_exists('name', $row) ? $this->cleanName($row['name']) : $guest->name;
+            $name = $guest->is_extra && array_key_exists('name', $row)
+                ? $this->requiredName($row['name'], "guests.$guestId.name")
+                : $guest->name;
             $updates[] = [$guest, $status, $answers, $name];
         }
 
@@ -75,7 +77,7 @@ class RecordRsvp
         foreach ($input['extra_guests'] ?? [] as $i => $row) {
             $status = $this->status($row['status'] ?? null, "extra_guests.$i.status", $actor, $invitation);
             $answers = $this->answers($row['answers'] ?? [], "extra_guests.$i.answers", $status, $questions, $actor);
-            $additions[] = [$this->cleanName($row['name'] ?? null), $status, $answers];
+            $additions[] = [$this->requiredName($row['name'] ?? null, "extra_guests.$i.name"), $status, $answers];
         }
 
         $extrasAfter = $invitation->guests->where('is_extra', true)->count() - count($removals) + count($additions);
@@ -228,10 +230,19 @@ class RecordRsvp
         return $clean;
     }
 
-    private function cleanName(mixed $name): ?string
+    /**
+     * Every guest is named, extras included: the host needs to know who is coming.
+     */
+    private function requiredName(mixed $name, string $key): ?string
     {
         $name = is_string($name) ? trim($name) : '';
 
-        return $name === '' ? null : mb_substr($name, 0, 255);
+        if ($name === '') {
+            $this->errors[$key] = 'Enter this guest\'s name.';
+
+            return null;
+        }
+
+        return mb_substr($name, 0, 255);
     }
 }
