@@ -14,7 +14,7 @@ class CreateInvitation
     /**
      * Invite a saved household: one guest per contact in it.
      */
-    public function forHousehold(Event $event, Household $household, ?int $extraGuestsAllowed = null): Invitation
+    public function forHousehold(Event $event, Household $household, int|null|false $extraGuestsAllowed = false): Invitation
     {
         return $this->handle(
             $event,
@@ -27,12 +27,13 @@ class CreateInvitation
 
     /**
      * @param  array<int, Contact|string>  $guests  Address-book contacts, or plain names for one-off guests.
+     * @param  int|null|false  $extraGuestsAllowed  a number, null for unlimited, or false for the event's default
      */
     public function handle(
         Event $event,
         string $name,
         array $guests,
-        ?int $extraGuestsAllowed = null,
+        int|null|false $extraGuestsAllowed = false,
         ?Household $household = null,
         bool $selfRegistered = false,
     ): Invitation {
@@ -53,7 +54,7 @@ class CreateInvitation
         return DB::transaction(function () use ($event, $name, $guests, $extraGuestsAllowed, $household, $selfRegistered): Invitation {
             $attributes = ['name' => $name, 'household_id' => $household?->id, 'self_registered' => $selfRegistered];
 
-            if ($extraGuestsAllowed !== null) {
+            if ($extraGuestsAllowed !== false) {
                 $attributes['extra_guests_allowed'] = $extraGuestsAllowed;
             }
 

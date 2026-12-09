@@ -10,7 +10,7 @@ use App\Models\Guest;
 use App\Models\Invitation;
 use Illuminate\Validation\ValidationException;
 
-function household(array $eventAttributes = [], int $guests = 2, int $extras = 0): Invitation
+function household(array $eventAttributes = [], int $guests = 2, ?int $extras = 0): Invitation
 {
     $event = Event::factory()->create($eventAttributes);
     $invitation = Invitation::factory()->for($event)->create(['extra_guests_allowed' => $extras]);
@@ -210,3 +210,15 @@ test('guests cannot respond to draft events or after the deadline, but hosts can
     'cancelled' => [['state' => EventState::Cancelled]],
     'past deadline' => [['rsvp_deadline' => now()->subDay()]],
 ]);
+
+test('an unlimited allowance takes any number of extra guests, up to the safety cap', function () {
+    $invitation = household(extras: null);
+    $extras = fn (int $n) => ['extra_guests' => array_fill(0, $n, ['status' => 'attending'])];
+
+    rsvp($invitation, $extras(8));
+    expect($invitation->guests()->where('is_extra', true)->count())->toBe(8);
+
+    $errors = rsvpErrors(fn () => rsvp($invitation->fresh('guests'), $extras(Invitation::MAX_EXTRA_GUESTS - 7)));
+
+    expect($errors['extra_guests'][0])->toContain('up to '.Invitation::MAX_EXTRA_GUESTS);
+});

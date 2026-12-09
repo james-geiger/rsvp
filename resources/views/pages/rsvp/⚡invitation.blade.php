@@ -98,7 +98,7 @@ new class extends Component {
             ->reject(fn (Guest $g) => $this->guests[$g->id]['remove'] ?? false)
             ->count();
 
-        return max(0, $this->invitation->extra_guests_allowed - $kept - count($this->extra_guests));
+        return max(0, $this->invitation->extraGuestCap() - $kept - count($this->extra_guests));
     }
 
     /**
@@ -291,7 +291,9 @@ new class extends Component {
                     <button type="button" wire:click="addExtraGuest"
                             class="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 p-4 text-sm font-medium text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-white">
                         <flux:icon.plus variant="micro" />
-                        {{ trans_choice('Bring a guest (:count spot left)|Bring a guest (:count spots left)', $this->extraSlotsLeft) }}
+                        {{ $invitation->allowsUnlimitedExtraGuests()
+                            ? __('Bring a guest')
+                            : trans_choice('Bring a guest (:count spot left)|Bring a guest (:count spots left)', $this->extraSlotsLeft) }}
                     </button>
                 @endif
                 <flux:error name="extra_guests" />

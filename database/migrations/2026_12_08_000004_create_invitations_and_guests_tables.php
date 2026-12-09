@@ -14,7 +14,7 @@ return new class extends Migration
             $table->foreignId('household_id')->nullable()->constrained()->nullOnDelete();
             $table->string('name');
             $table->string('token', 32)->unique();
-            $table->unsignedSmallInteger('extra_guests_allowed')->default(0);
+            $table->unsignedSmallInteger('extra_guests_allowed')->nullable()->default(0); // null = unlimited
             $table->boolean('self_registered')->default(false);
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('opened_at')->nullable();

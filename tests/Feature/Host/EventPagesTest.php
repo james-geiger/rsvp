@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Rsvp\CreateInvitation;
 use App\Enums\EventState;
 use App\Enums\GuestStatus;
 use App\Enums\InvitationStatus;
@@ -7,6 +8,7 @@ use App\Enums\RsvpActor;
 use App\Models\Event;
 use App\Models\Guest;
 use App\Models\Household;
+use App\Models\Invitation;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -264,4 +266,43 @@ test('the guest list exports to CSV with answers and guards against formulas', f
         ->and(array_slice($john, 5, 2))->toBe(['No nuts', 'Chicken'])
         ->and($john[7])->toStartWith(url('/i/'))
         ->and($extra[1])->toBe("'=HYPERLINK(\"x\")");
+});
+
+test('the host can allow unlimited extra guests by default and per invitation', function () {
+    $this->actingAs($this->event->host);
+
+    Livewire::test('pages::events.form', ['event' => $this->event])
+        ->set('form.unlimited_extra_guests', true)
+        ->call('save')->assertHasNoErrors();
+
+    expect($this->event->fresh()->default_extra_guests)->toBeNull();
+
+    Livewire::test('pages::events.form', ['event' => $this->event->fresh()])
+        ->assertSet('form.unlimited_extra_guests', true);
+
+    $page = Livewire::test('pages::events.show', ['event' => $this->event->fresh()])
+        ->assertSet('inviteUnlimited', true)
+        ->set('inviteMode', 'people')
+        ->set('inviteNewNames', 'Ola Nordmann')
+        ->call('invite')->assertHasNoErrors();
+
+    $ola = Invitation::firstWhere('name', 'Ola Nordmann');
+    expect($ola->extra_guests_allowed)->toBeNull();
+
+    $page->call('editInvitation', $ola->id)
+        ->assertSet('editUnlimited', true)
+        ->set('editUnlimited', false)
+        ->set('editExtraGuests', 3)
+        ->call('saveInvitation')->assertHasNoErrors();
+
+    expect($ola->fresh()->extra_guests_allowed)->toBe(3);
+});
+
+test('new invitations follow the event default unless given an allowance', function () {
+    $create = app(CreateInvitation::class);
+    $this->event->update(['default_extra_guests' => 2]);
+
+    expect($create->handle($this->event, 'A', ['A'])->extra_guests_allowed)->toBe(2)
+        ->and($create->handle($this->event, 'B', ['B'], null)->extra_guests_allowed)->toBeNull()
+        ->and($create->handle($this->event, 'C', ['C'], 0)->extra_guests_allowed)->toBe(0);
 });

@@ -80,10 +80,12 @@ class RecordRsvp
 
         $extrasAfter = $invitation->guests->where('is_extra', true)->count() - count($removals) + count($additions);
 
-        if ($extrasAfter > $invitation->extra_guests_allowed) {
-            $this->errors['extra_guests'] = $invitation->extra_guests_allowed === 0
+        $cap = $invitation->extraGuestCap();
+
+        if ($extrasAfter > $cap) {
+            $this->errors['extra_guests'] = $cap === 0
                 ? 'This invitation does not include additional guests.'
-                : "This invitation includes up to {$invitation->extra_guests_allowed} additional ".str('guest')->plural($invitation->extra_guests_allowed).'.';
+                : "This invitation includes up to {$cap} additional ".str('guest')->plural($cap).'.';
         }
 
         if ($this->errors !== []) {

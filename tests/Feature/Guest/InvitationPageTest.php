@@ -164,3 +164,15 @@ test('the bring-a-guest button disappears once the allowance is used', function 
         ->call('removeExtraGuest', 0)
         ->assertSee('Bring a guest (1 spot left)');
 });
+
+test('with unlimited extra guests the button shows no count and stays after adding', function () {
+    $this->priya->update(['extra_guests_allowed' => null]);
+
+    Livewire::test('pages::rsvp.invitation', ['invitation' => $this->priya->fresh()])
+        ->assertSee('Bring a guest')
+        ->assertDontSee('spot left')
+        ->call('addExtraGuest')
+        ->call('addExtraGuest')
+        ->assertSee('Bring a guest')
+        ->assertCount('extra_guests', 2);
+});

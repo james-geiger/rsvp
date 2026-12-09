@@ -229,9 +229,10 @@ new class extends Component {
             </flux:fieldset>
 
             <div class="grid gap-6 sm:grid-cols-2">
-                <flux:input type="number" min="0" max="20" wire:model="form.default_extra_guests"
-                            :label="__('Extra guests per invitation')"
-                            :description="__('How many unnamed guests each household may add. You can change this per household.')" />
+                <x-extra-guests-input model="form.default_extra_guests" unlimited-model="form.unlimited_extra_guests"
+                                      :unlimited="$form->unlimited_extra_guests"
+                                      :label="__('Extra guests per invitation')"
+                                      :description="__('How many unnamed guests each household may add. You can change this per household.')" />
                 <flux:input type="date" wire:model="form.rsvp_deadline" :label="__('Reply by')" :badge="__('Optional')"
                             :description="__('Guests can\'t change their answer after this day.')" />
             </div>

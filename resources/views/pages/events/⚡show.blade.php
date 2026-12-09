@@ -48,6 +48,8 @@ new class extends Component {
 
     public int $inviteExtraGuests = 0;
 
+    public bool $inviteUnlimited = false;
+
     // "Edit invitation" modal
     public ?int $editingId = null;
 
@@ -55,13 +57,21 @@ new class extends Component {
 
     public int $editExtraGuests = 0;
 
+    public bool $editUnlimited = false;
+
     public string $editNewGuest = '';
 
     public function mount(Event $event): void
     {
         $this->authorize('view', $event);
         $this->event = $event->load('questions');
-        $this->inviteExtraGuests = $event->default_extra_guests;
+        $this->resetInviteAllowance();
+    }
+
+    private function resetInviteAllowance(): void
+    {
+        $this->inviteExtraGuests = $this->event->default_extra_guests ?? 1;
+        $this->inviteUnlimited = $this->event->default_extra_guests === null;
     }
 
     public function render()
@@ -180,6 +190,7 @@ new class extends Component {
         $this->validate([
             'inviteMode' => ['required', Rule::in(['household', 'people'])],
             'inviteExtraGuests' => ['integer', 'min:0', 'max:20'],
+            'inviteUnlimited' => ['boolean'],
             'inviteName' => ['nullable', 'string', 'max:255'],
             'inviteHouseholdId' => ['required_if:inviteMode,household', 'nullable', Rule::in($this->availableHouseholds->modelKeys())],
             'inviteContactIds.*' => ['integer', Rule::in($this->availableContacts->modelKeys())],
@@ -195,7 +206,7 @@ new class extends Component {
                 return;
             }
 
-            $invitation = $create->forHousehold($this->event, $household, $this->inviteExtraGuests);
+            $invitation = $create->forHousehold($this->event, $household, $this->inviteAllowance());
 
             if (trim($this->inviteName) !== '' && $this->inviteName !== $household->name) {
                 $invitation->update(['name' => trim($this->inviteName)]);
@@ -216,14 +227,19 @@ new class extends Component {
             }
 
             $name = trim($this->inviteName) ?: $this->defaultInvitationName($guests);
-            $invitation = $create->handle($this->event, $name, $guests, $this->inviteExtraGuests);
+            $invitation = $create->handle($this->event, $name, $guests, $this->inviteAllowance());
         }
 
         $this->reset('inviteHouseholdId', 'inviteContactIds', 'inviteNewNames', 'inviteName', 'inviteContactSearch');
-        $this->inviteExtraGuests = $this->event->default_extra_guests;
+        $this->resetInviteAllowance();
         $this->refresh();
         Flux::modal('invite')->close();
         Flux::toast(variant: 'success', text: __(':name invited.', ['name' => $invitation->name]));
+    }
+
+    private function inviteAllowance(): ?int
+    {
+        return $this->inviteUnlimited ? null : $this->inviteExtraGuests;
     }
 
     /**
@@ -250,7 +266,8 @@ new class extends Component {
         $invitation = $this->event->invitations()->findOrFail($id);
         $this->editingId = $invitation->id;
         $this->editName = $invitation->name;
-        $this->editExtraGuests = $invitation->extra_guests_allowed;
+        $this->editExtraGuests = $invitation->extra_guests_allowed ?? 1;
+        $this->editUnlimited = $invitation->allowsUnlimitedExtraGuests();
         $this->editNewGuest = '';
         $this->resetValidation();
         Flux::modal('edit-invitation')->show();
@@ -270,9 +287,13 @@ new class extends Component {
         $this->validate([
             'editName' => ['required', 'string', 'max:255'],
             'editExtraGuests' => ['integer', 'min:0', 'max:20'],
+            'editUnlimited' => ['boolean'],
         ]);
 
-        $invitation->update(['name' => trim($this->editName), 'extra_guests_allowed' => $this->editExtraGuests]);
+        $invitation->update([
+            'name' => trim($this->editName),
+            'extra_guests_allowed' => $this->editUnlimited ? null : $this->editExtraGuests,
+        ]);
         $this->refresh();
         Flux::modal('edit-invitation')->close();
         Flux::toast(variant: 'success', text: __('Invitation updated.'));
@@ -472,7 +493,9 @@ new class extends Component {
                             </div>
                             <flux:text class="mt-0.5 text-xs">
                                 {{ trans_choice(':count guest|:count guests', $invitation->guests->count()) }}
-                                @if ($invitation->extraGuestsRemaining() > 0)
+                                @if ($invitation->allowsUnlimitedExtraGuests())
+                                    · {{ __('may bring guests') }}
+                                @elseif ($invitation->extraGuestsRemaining() > 0)
                                     · {{ __('may bring :n more', ['n' => $invitation->extraGuestsRemaining()]) }}
                                 @endif
                                 @if ($invitation->opened_at)
@@ -674,10 +697,8 @@ new class extends Component {
                 <flux:textarea wire:model="inviteNewNames" rows="2" :label="__('New people')" :description="__('One name per line. They\'ll be added to your contacts.')" />
             @endif
 
-            <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
-                <flux:input wire:model="inviteName" :label="__('Invitation name')" :placeholder="$inviteMode === 'household' ? __('Household name') : __('e.g. Jane & John')" :badge="__('Optional')" />
-                <flux:input type="number" min="0" max="20" wire:model="inviteExtraGuests" :label="__('Extra guests')" />
-            </div>
+            <flux:input wire:model="inviteName" :label="__('Invitation name')" :placeholder="$inviteMode === 'household' ? __('Household name') : __('e.g. Jane & John')" :badge="__('Optional')" />
+            <x-extra-guests-input model="inviteExtraGuests" unlimited-model="inviteUnlimited" :unlimited="$inviteUnlimited" />
 
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
@@ -693,10 +714,8 @@ new class extends Component {
                 <flux:heading size="lg">{{ __('Edit invitation') }}</flux:heading>
 
                 <form wire:submit="saveInvitation" class="space-y-4">
-                    <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
-                        <flux:input wire:model="editName" :label="__('Name')" />
-                        <flux:input type="number" min="0" max="20" wire:model="editExtraGuests" :label="__('Extra guests')" />
-                    </div>
+                    <flux:input wire:model="editName" :label="__('Name')" />
+                    <x-extra-guests-input model="editExtraGuests" unlimited-model="editUnlimited" :unlimited="$editUnlimited" />
                     <div class="flex justify-end">
                         <flux:button type="submit" variant="primary" size="sm">{{ __('Save') }}</flux:button>
                     </div>

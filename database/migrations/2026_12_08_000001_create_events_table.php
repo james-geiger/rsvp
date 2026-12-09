@@ -25,7 +25,7 @@ return new class extends Migration
             $table->boolean('details_public')->default(true);
             $table->dateTime('rsvp_deadline')->nullable();
             $table->json('response_options');
-            $table->unsignedSmallInteger('default_extra_guests')->default(0);
+            $table->unsignedSmallInteger('default_extra_guests')->nullable()->default(0); // null = unlimited
             $table->boolean('show_guest_list')->default(false);
             $table->string('public_token', 32)->unique();
             $table->timestamps();

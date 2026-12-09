@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
  * @property int|null $household_id
  * @property string $name
  * @property string $token
- * @property int $extra_guests_allowed
+ * @property int|null $extra_guests_allowed null = unlimited (up to MAX_EXTRA_GUESTS)
  * @property bool $self_registered
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $opened_at
@@ -39,6 +39,11 @@ class Invitation extends Model
 {
     /** @use HasFactory<InvitationFactory> */
     use HasFactory, Prunable;
+
+    /**
+     * The most extra guests one invitation can add, even when the host allows unlimited.
+     */
+    public const MAX_EXTRA_GUESTS = 50;
 
     /**
      * People who signed themselves up for an open event and never sent a reply.
@@ -105,9 +110,22 @@ class Invitation extends Model
         return route('rsvp.invitation', $this);
     }
 
+    public function allowsUnlimitedExtraGuests(): bool
+    {
+        return $this->extra_guests_allowed === null;
+    }
+
+    /**
+     * How many extra guests this invitation may have in total.
+     */
+    public function extraGuestCap(): int
+    {
+        return $this->extra_guests_allowed ?? self::MAX_EXTRA_GUESTS;
+    }
+
     public function extraGuestsRemaining(): int
     {
-        return max(0, $this->extra_guests_allowed - $this->guests->where('is_extra', true)->count());
+        return max(0, $this->extraGuestCap() - $this->guests->where('is_extra', true)->count());
     }
 
     /**

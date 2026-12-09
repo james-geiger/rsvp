@@ -50,6 +50,8 @@ class EventForm extends Form
 
     public int $default_extra_guests = 0;
 
+    public bool $unlimited_extra_guests = false;
+
     public bool $show_guest_list = false;
 
     /** @var array<int, array{id: int|null, label: string, type: string, options: string, required: bool, help_text: string}> */
@@ -87,7 +89,8 @@ class EventForm extends Form
         $this->access = $event->access->value;
         $this->details_public = $event->details_public;
         $this->rsvp_deadline = $event->rsvp_deadline?->setTimezone($event->timezone)->format('Y-m-d') ?? '';
-        $this->default_extra_guests = $event->default_extra_guests;
+        $this->default_extra_guests = $event->default_extra_guests ?? 1;
+        $this->unlimited_extra_guests = $event->default_extra_guests === null;
         $this->show_guest_list = $event->show_guest_list;
         $this->questions = $event->questions->map(fn ($q) => [
             'id' => $q->id,
@@ -122,6 +125,7 @@ class EventForm extends Form
             'response_options.*.enabled' => ['boolean'],
             'response_options.*.label' => ['required_if_accepted:response_options.*.enabled', 'nullable', 'string', 'max:40'],
             'default_extra_guests' => ['integer', 'min:0', 'max:20'],
+            'unlimited_extra_guests' => ['boolean'],
             'show_guest_list' => ['boolean'],
             'questions' => ['array', 'max:10'],
             'questions.*.label' => ['required', 'string', 'max:120'],
@@ -224,7 +228,7 @@ class EventForm extends Form
                     ? CarbonImmutable::parse($this->rsvp_deadline, $this->timezone)->endOfDay()->utc()
                     : null,
                 'response_options' => $this->responseOptionsForStorage(),
-                'default_extra_guests' => $this->default_extra_guests,
+                'default_extra_guests' => $this->unlimited_extra_guests ? null : $this->default_extra_guests,
                 'show_guest_list' => $this->show_guest_list,
             ]);
             $event->save();

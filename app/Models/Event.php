@@ -33,7 +33,7 @@ use Illuminate\Support\Str;
  * @property bool $details_public
  * @property CarbonImmutable|null $rsvp_deadline
  * @property list<array{status: string, label: string}> $response_options
- * @property int $default_extra_guests
+ * @property int|null $default_extra_guests null = unlimited
  * @property bool $show_guest_list
  * @property string $public_token
  * @property CarbonImmutable|null $created_at
