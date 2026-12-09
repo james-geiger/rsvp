@@ -227,6 +227,25 @@ class Event extends Model
         return $this->isOpen() || $this->details_public;
     }
 
+    /**
+     * Tailwind classes for the placeholder shown when there's no cover photo. Stable per
+     * event: the theme column holds the choice, falling back to one picked by id.
+     */
+    public function coverGradient(): string
+    {
+        $gradients = [
+            'from-rose-400 via-fuchsia-500 to-indigo-500',
+            'from-amber-300 via-orange-400 to-rose-500',
+            'from-emerald-300 via-teal-400 to-sky-500',
+            'from-sky-400 via-indigo-500 to-violet-600',
+            'from-lime-300 via-emerald-400 to-teal-600',
+        ];
+
+        $index = $this->theme !== null && ctype_digit($this->theme) ? (int) $this->theme : (int) $this->id;
+
+        return $gradients[$index % count($gradients)];
+    }
+
     public function coverUrl(): ?string
     {
         return $this->cover_image_path ? Storage::disk('public')->url($this->cover_image_path) : null;

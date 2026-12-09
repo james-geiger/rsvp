@@ -12,6 +12,8 @@
     <head>
         @include('partials.head', ['title' => $title ?? $event->title])
         <meta name="robots" content="noindex, nofollow" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
         <meta name="description" content="{{ $summary }}" />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="{{ $event->title }}" />

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Events\DuplicateEvent;
 use App\Actions\Notify\SendInvitation;
 use App\Actions\Rsvp\CreateInvitation;
 use App\Actions\Rsvp\RecordRsvp;
@@ -350,6 +351,17 @@ new class extends Component {
         $this->filter = 'all';
     }
 
+    public bool $duplicateWithGuests = true;
+
+    public function duplicate(DuplicateEvent $duplicate): void
+    {
+        $this->authorize('update', $this->event);
+        $copy = $duplicate->handle($this->event, $this->duplicateWithGuests);
+
+        Flux::toast(variant: 'success', text: __('Copied as a draft. Set the new date, then publish.'));
+        $this->redirectRoute('events.edit', $copy, navigate: true);
+    }
+
     public function setState(string $state): void
     {
         $this->authorize('update', $this->event);
@@ -518,7 +530,15 @@ new class extends Component {
                     </flux:tooltip>
                 @endif
                 <flux:button size="sm" icon="pencil" :href="route('events.edit', $event)" wire:navigate>{{ __('Edit') }}</flux:button>
-                <flux:button size="sm" icon="arrow-down-tray" :href="route('events.export', $event)">{{ __('Export CSV') }}</flux:button>
+                <flux:dropdown>
+                    <flux:button size="sm" icon="ellipsis-horizontal" :aria-label="__('More')" />
+                    <flux:menu>
+                        <flux:modal.trigger name="duplicate">
+                            <flux:menu.item icon="document-duplicate">{{ __('Duplicate…') }}</flux:menu.item>
+                        </flux:modal.trigger>
+                        <flux:menu.item icon="arrow-down-tray" :href="route('events.export', $event)">{{ __('Export guest list (CSV)') }}</flux:menu.item>
+                    </flux:menu>
+                </flux:dropdown>
             </div>
         </div>
     </div>
@@ -712,7 +732,14 @@ new class extends Component {
                     @else
                         <flux:icon.user-group class="mx-auto size-8 text-zinc-400" />
                         <flux:heading class="mt-2">{{ __('No one is invited yet') }}</flux:heading>
-                        <flux:text>{{ __('Invite a household or a few people to get started.') }}</flux:text>
+                        <flux:text>
+                            {{ $event->isOpen()
+                                ? __('Anyone with the shared link can sign up, or invite households and people yourself.')
+                                : __('Invite a household or a few people to get started.') }}
+                        </flux:text>
+                        <flux:modal.trigger name="invite">
+                            <flux:button size="sm" variant="primary" icon="user-plus" class="mt-4">{{ __('Invite') }}</flux:button>
+                        </flux:modal.trigger>
                     @endif
                 </div>
             @endforelse
@@ -760,7 +787,7 @@ new class extends Component {
                 @if ($this->availableHouseholds->isEmpty())
                     <flux:callout icon="information-circle">
                         <flux:callout.text>
-                            {{ __('All your households are invited.') }}
+                            {{ Auth::user()->households()->exists() ? __('All your households are invited.') : __('You haven\'t added any households yet. Group people who reply together in Contacts, or invite people one by one.') }}
                             <flux:callout.link :href="route('contacts.index')" wire:navigate>{{ __('Manage contacts') }}</flux:callout.link>
                         </flux:callout.text>
                     </flux:callout>
@@ -778,7 +805,9 @@ new class extends Component {
                         @forelse ($this->availableContacts as $contact)
                             <flux:checkbox wire:model="inviteContactIds" :value="$contact->id" :label="$contact->name" wire:key="pick-{{ $contact->id }}" />
                         @empty
-                            <flux:text size="sm" class="p-1">{{ __('No contacts to pick.') }}</flux:text>
+                            <flux:text size="sm" class="p-1">
+                                {{ $inviteContactSearch !== '' ? __('No one matches. Add them as new people below.') : (Auth::user()->contacts()->exists() ? __('Everyone in your contacts is invited. Add new people below.') : __('No contacts yet. Add new people below.')) }}
+                            </flux:text>
                         @endforelse
                     </div>
                     <flux:error name="inviteContactIds" />
@@ -796,6 +825,22 @@ new class extends Component {
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
                 <flux:button type="submit" variant="primary">{{ __('Invite') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    {{-- Duplicate --}}
+    <flux:modal name="duplicate" class="w-full max-w-md">
+        <form wire:submit="duplicate" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Duplicate event') }}</flux:heading>
+                <flux:text>{{ __('Makes a draft with the same details, cover, reply options and questions. You can change the date before publishing.') }}</flux:text>
+            </div>
+            <flux:checkbox wire:model="duplicateWithGuests" :label="__('Invite the same people')"
+                           :description="__('Each invitation gets a new private link. Replies, extra guests and self sign-ups aren\'t copied, and nothing is sent.')" />
+            <div class="flex justify-end gap-2">
+                <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                <flux:button type="submit" variant="primary" icon="document-duplicate">{{ __('Duplicate') }}</flux:button>
             </div>
         </form>
     </flux:modal>

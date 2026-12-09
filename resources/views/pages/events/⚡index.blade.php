@@ -30,6 +30,15 @@ new #[Title('Events')] class extends Component {
     }
 
     /**
+     * First visit: no events of any kind yet, so show how to get started.
+     */
+    #[Computed]
+    public function firstRun(): bool
+    {
+        return ! Auth::user()->events()->exists();
+    }
+
+    /**
      * Guest counts per event and status, from one grouped query.
      *
      * @return array<int, array<string, int>>
@@ -71,16 +80,53 @@ new #[Title('Events')] class extends Component {
         </div>
     </div>
 
-    @if ($this->events->isEmpty())
+    @if ($this->firstRun)
+        <div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 dark:border-zinc-700">
+            <div class="mx-auto max-w-2xl space-y-8 text-center">
+                <div class="space-y-2">
+                    <flux:icon.calendar-days class="mx-auto size-10 text-zinc-400" />
+                    <flux:heading size="lg">{{ __('Plan your first event') }}</flux:heading>
+                    <flux:text>{{ __('Three steps from idea to a guest list that fills itself in.') }}</flux:text>
+                </div>
+                <ol class="grid gap-4 text-start sm:grid-cols-3">
+                    @foreach ([
+                        ['user-group', __('Add your guests'), __('Put people in Contacts and group families into households, or import a spreadsheet.')],
+                        ['pencil-square', __('Create the event'), __('Date, place, a cover photo, and what you want to ask each guest.')],
+                        ['paper-airplane', __('Send invitations'), __('Each household gets a private link by email or text and replies for everyone in it.')],
+                    ] as $i => [$icon, $heading, $text])
+                        <li class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
+                            <div class="flex items-center gap-2">
+                                <span class="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-white dark:text-zinc-900">{{ $i + 1 }}</span>
+                                <flux:heading>{{ $heading }}</flux:heading>
+                            </div>
+                            <flux:text size="sm" class="mt-2">{{ $text }}</flux:text>
+                        </li>
+                    @endforeach
+                </ol>
+                <div class="flex flex-wrap justify-center gap-2">
+                    <flux:button icon="users" :href="route('contacts.index')" wire:navigate>{{ __('Add contacts') }}</flux:button>
+                    <flux:button variant="primary" icon="plus" :href="route('events.create')" wire:navigate>{{ __('New event') }}</flux:button>
+                </div>
+            </div>
+        </div>
+    @elseif ($this->events->isEmpty())
         <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
             <flux:icon.calendar-days class="size-10 text-zinc-400" />
             <flux:heading size="lg">
                 {{ match ($show) { 'past' => __('No past events'), 'drafts' => __('No drafts'), default => __('Nothing planned yet') } }}
             </flux:heading>
-            <flux:text>{{ __('Create an event, invite your households, and watch the replies come in.') }}</flux:text>
-            <flux:button variant="primary" icon="plus" :href="route('events.create')" wire:navigate class="mt-2">
-                {{ __('New event') }}
-            </flux:button>
+            <flux:text>
+                {{ match ($show) {
+                    'past' => __('Events you\'ve held will be kept here with their guest lists.'),
+                    'drafts' => __('Events you save without publishing wait here until you\'re ready.'),
+                    default => __('Create an event, invite your households, and watch the replies come in.'),
+                } }}
+            </flux:text>
+            @if ($show !== 'past')
+                <flux:button variant="primary" icon="plus" :href="route('events.create')" wire:navigate class="mt-2">
+                    {{ __('New event') }}
+                </flux:button>
+            @endif
         </div>
     @else
         <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

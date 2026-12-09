@@ -258,7 +258,7 @@ new #[Title('Contacts')] class extends Component {
                 </div>
             @empty
                 <div class="rounded-xl border border-dashed border-zinc-300 p-6 text-center dark:border-zinc-700">
-                    <flux:text>{{ $search ? __('No households match.') : __('No households yet.') }}</flux:text>
+                    <flux:text>{{ $search ? __('No households match.') : __('No households yet. A household is people who reply together, like a couple or a family; they share one invitation.') }}</flux:text>
                 </div>
             @endforelse
         </section>
@@ -268,8 +268,20 @@ new #[Title('Contacts')] class extends Component {
             <flux:heading size="lg">{{ __('People') }} <span class="text-zinc-400">{{ $this->contacts->count() }}</span></flux:heading>
 
             @if ($this->contacts->isEmpty())
-                <div class="rounded-xl border border-dashed border-zinc-300 p-6 text-center dark:border-zinc-700">
-                    <flux:text>{{ $search ? __('No one matches.') : __('Add people one at a time, or import a CSV.') }}</flux:text>
+                <div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+                    @if ($search)
+                        <flux:text>{{ __('No one matches.') }}</flux:text>
+                    @else
+                        <flux:icon.users class="mx-auto size-8 text-zinc-400" />
+                        <flux:heading class="mt-2">{{ __('Your guest book is empty') }}</flux:heading>
+                        <flux:text>{{ __('Add people one at a time, or import a spreadsheet with Name, Email, Phone and Household columns.') }}</flux:text>
+                        <div class="mt-4 flex justify-center gap-2">
+                            <flux:modal.trigger name="import">
+                                <flux:button size="sm" icon="arrow-up-tray">{{ __('Import CSV') }}</flux:button>
+                            </flux:modal.trigger>
+                            <flux:button size="sm" variant="primary" icon="user-plus" wire:click="newContact">{{ __('New contact') }}</flux:button>
+                        </div>
+                    @endif
                 </div>
             @else
                 <flux:table>
