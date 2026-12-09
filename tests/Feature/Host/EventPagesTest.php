@@ -140,8 +140,9 @@ test('a host invites a saved household with an extra-guest allowance', function 
         ->and($invitation->guests->pluck('name')->all())->toBe(['Bao Nguyen']);
 });
 
-test('a host invites people by picking contacts and typing new names', function () {
+test('people picked individually each get their own invitation', function () {
     $alex = $this->host->contacts()->create(['name' => 'Alex Kim']);
+    $before = $this->event->invitations()->count();
 
     Livewire::test('pages::events.show', ['event' => $this->event])
         ->set('inviteMode', 'people')
@@ -150,9 +151,12 @@ test('a host invites people by picking contacts and typing new names', function 
         ->call('invite')
         ->assertHasNoErrors();
 
-    $invitation = $this->event->invitations()->latest('id')->first();
-    expect($invitation->name)->toBe('Alex Kim & Jordan Lee')
-        ->and($invitation->extra_guests_allowed)->toBe(1)
+    $new = $this->event->invitations()->with('guests')->latest('id')->take(2)->get()->sortBy('name')->values();
+
+    expect($this->event->invitations()->count())->toBe($before + 2)
+        ->and($new->map(fn ($i) => [$i->name, $i->guests->pluck('name')->all(), $i->household_id])->all())
+        ->toBe([['Alex Kim', ['Alex Kim'], null], ['Jordan Lee', ['Jordan Lee'], null]])
+        ->and($new->pluck('extra_guests_allowed')->unique()->all())->toBe([1])
         ->and($this->host->contacts()->where('name', 'Jordan Lee')->exists())->toBeTrue();
 });
 

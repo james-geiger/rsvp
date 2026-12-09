@@ -13,8 +13,9 @@
         <flux:description>{{ $description }}</flux:description>
     @endif
     <div class="flex items-center gap-4">
-        <flux:input type="number" min="0" max="20" wire:model="{{ $model }}" :disabled="$unlimited"
-                    :aria-label="$label" class="max-w-24" />
+        <div class="w-24 shrink-0">
+            <flux:input type="number" min="0" max="20" wire:model="{{ $model }}" :disabled="$unlimited" :aria-label="$label" />
+        </div>
         <flux:checkbox wire:model.live="{{ $unlimitedModel }}" :label="__('Unlimited')" />
     </div>
     <flux:error :name="$model" />

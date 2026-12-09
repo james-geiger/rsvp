@@ -211,6 +211,8 @@ new class extends Component {
             if (trim($this->inviteName) !== '' && $this->inviteName !== $household->name) {
                 $invitation->update(['name' => trim($this->inviteName)]);
             }
+
+            $invited = $invitation->name;
         } else {
             $guests = Auth::user()->contacts()->whereIn('id', $this->inviteContactIds)->orderBy('name')->get()->all();
 
@@ -226,30 +228,26 @@ new class extends Component {
                 return;
             }
 
-            $name = trim($this->inviteName) ?: $this->defaultInvitationName($guests);
-            $invitation = $create->handle($this->event, $name, $guests, $this->inviteAllowance());
+            // People picked one by one each get their own invitation; households group people.
+            DB::transaction(function () use ($create, $guests): void {
+                foreach ($guests as $guest) {
+                    $create->handle($this->event, $guest->name, [$guest], $this->inviteAllowance());
+                }
+            });
+
+            $invited = count($guests) === 1 ? $guests[0]->name : trans_choice(':count person|:count people', count($guests));
         }
 
         $this->reset('inviteHouseholdId', 'inviteContactIds', 'inviteNewNames', 'inviteName', 'inviteContactSearch');
         $this->resetInviteAllowance();
         $this->refresh();
         Flux::modal('invite')->close();
-        Flux::toast(variant: 'success', text: __(':name invited.', ['name' => $invitation->name]));
+        Flux::toast(variant: 'success', text: __(':name invited.', ['name' => $invited]));
     }
 
     private function inviteAllowance(): ?int
     {
         return $this->inviteUnlimited ? null : $this->inviteExtraGuests;
-    }
-
-    /**
-     * @param  list<Contact>  $guests
-     */
-    private function defaultInvitationName(array $guests): string
-    {
-        $names = array_map(fn (Contact $c) => $c->name, $guests);
-
-        return count($names) <= 2 ? implode(' & ', $names) : $names[0].' & family';
     }
 
     public function setStatus(int $guestId, string $status, RecordRsvp $rsvp): void
@@ -697,7 +695,11 @@ new class extends Component {
                 <flux:textarea wire:model="inviteNewNames" rows="2" :label="__('New people')" :description="__('One name per line. They\'ll be added to your contacts.')" />
             @endif
 
-            <flux:input wire:model="inviteName" :label="__('Invitation name')" :placeholder="$inviteMode === 'household' ? __('Household name') : __('e.g. Jane & John')" :badge="__('Optional')" />
+            @if ($inviteMode === 'household')
+                <flux:input wire:model="inviteName" :label="__('Invitation name')" :placeholder="__('Household name')" :badge="__('Optional')" />
+            @else
+                <flux:text size="sm">{{ __('Each person gets their own invitation. To invite people together, add them to a household in Contacts.') }}</flux:text>
+            @endif
             <x-extra-guests-input model="inviteExtraGuests" unlimited-model="inviteUnlimited" :unlimited="$inviteUnlimited" />
 
             <div class="flex justify-end gap-2">
