@@ -166,6 +166,16 @@ class Invitation extends Model
     }
 
     /**
+     * Invitation and reminder sends, newest first.
+     *
+     * @return HasMany<Delivery, $this>
+     */
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(Delivery::class)->latest('id');
+    }
+
+    /**
      * @return HasMany<RsvpActivity, $this>
      */
     public function activities(): HasMany

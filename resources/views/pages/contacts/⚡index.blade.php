@@ -3,6 +3,8 @@
 use App\Actions\Rsvp\ImportContacts;
 use App\Models\Contact;
 use App\Models\Household;
+use App\Rules\PhoneNumber as PhoneRule;
+use App\Support\PhoneNumber;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -105,7 +107,7 @@ new #[Title('Contacts')] class extends Component {
         $this->contactId = $contact->id;
         $this->name = $contact->name;
         $this->email = (string) $contact->email;
-        $this->phone = (string) $contact->phone;
+        $this->phone = (string) PhoneNumber::display($contact->phone);
         $this->notes = (string) $contact->notes;
         $this->contactHouseholdId = $contact->household_id;
         $this->resetValidation();
@@ -117,7 +119,7 @@ new #[Title('Contacts')] class extends Component {
         $data = $this->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'max:50', new PhoneRule],
             'notes' => ['nullable', 'string', 'max:2000'],
             'contactHouseholdId' => ['nullable', 'integer', Rule::exists('households', 'id')->where('user_id', Auth::id())],
         ]);
@@ -129,7 +131,7 @@ new #[Title('Contacts')] class extends Component {
         $contact->fill([
             'name' => trim($data['name']),
             'email' => $data['email'] ?: null,
-            'phone' => $data['phone'] ?: null,
+            'phone' => PhoneNumber::normalize($data['phone']),
             'notes' => $data['notes'] ?: null,
         ]);
         $contact->household_id = $this->contactHouseholdId; // validated as the host's own
@@ -211,7 +213,8 @@ new #[Title('Contacts')] class extends Component {
         $this->refresh();
         Flux::modal('import')->close();
         Flux::toast(variant: 'success', text: __('Imported :c contacts and :h households.', ['c' => $stats['contacts'], 'h' => $stats['households']])
-            .($stats['skipped'] ? ' '.__(':n rows without a name were skipped.', ['n' => $stats['skipped']]) : ''));
+            .($stats['skipped'] ? ' '.__(':n rows without a name were skipped.', ['n' => $stats['skipped']]) : '')
+            .($stats['bad_phones'] ? ' '.__(':n phone numbers couldn\'t be read and were left blank.', ['n' => $stats['bad_phones']]) : ''));
     }
 
     private function refresh(): void
@@ -273,6 +276,7 @@ new #[Title('Contacts')] class extends Component {
                     <flux:table.columns>
                         <flux:table.column>{{ __('Name') }}</flux:table.column>
                         <flux:table.column class="max-sm:hidden">{{ __('Email') }}</flux:table.column>
+                        <flux:table.column class="max-md:hidden">{{ __('Phone') }}</flux:table.column>
                         <flux:table.column>{{ __('Household') }}</flux:table.column>
                         <flux:table.column></flux:table.column>
                     </flux:table.columns>
@@ -281,6 +285,12 @@ new #[Title('Contacts')] class extends Component {
                             <flux:table.row :key="'contact-'.$contact->id">
                                 <flux:table.cell variant="strong">{{ $contact->name }}</flux:table.cell>
                                 <flux:table.cell class="max-sm:hidden">{{ $contact->email }}</flux:table.cell>
+                                <flux:table.cell class="max-md:hidden">
+                                    {{ PhoneNumber::display($contact->phone) }}
+                                    @if ($contact->phone && $contact->sms_opted_out_at)
+                                        <x-chip color="zinc" title="{{ __('Replied STOP to a text. They\'ll get email only until they text START.') }}">{{ __('no texts') }}</x-chip>
+                                    @endif
+                                </flux:table.cell>
                                 <flux:table.cell>{{ $contact->household?->name }}</flux:table.cell>
                                 <flux:table.cell align="end">
                                     <flux:button size="xs" variant="ghost" icon="pencil" wire:click="editContact({{ $contact->id }})" :aria-label="__('Edit')" />
@@ -301,7 +311,8 @@ new #[Title('Contacts')] class extends Component {
             <flux:heading size="lg">{{ $contactId ? __('Edit contact') : __('New contact') }}</flux:heading>
             <flux:input wire:model="name" :label="__('Name')" required />
             <flux:input wire:model="email" type="email" :label="__('Email')" :badge="__('Optional')" />
-            <flux:input wire:model="phone" :label="__('Phone')" :badge="__('Optional')" />
+            <flux:input wire:model="phone" type="tel" :label="__('Phone')" :badge="__('Optional')"
+                        :description="__('Used for text invitations. Include the country code for numbers outside :region.', ['region' => config('rsvp.phone_region')])" />
             <flux:textarea wire:model="notes" rows="2" :label="__('Notes')" :badge="__('Optional')" />
             @if (Auth::user()->households()->exists())
                 <flux:select wire:model="contactHouseholdId" :label="__('Household')">

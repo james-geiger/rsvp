@@ -1,7 +1,9 @@
 <?php
 
+use App\Actions\Notify\SendInvitation;
 use App\Actions\Rsvp\CreateInvitation;
 use App\Actions\Rsvp\RecordRsvp;
+use App\Enums\DeliveryKind;
 use App\Enums\EventState;
 use App\Enums\GuestStatus;
 use App\Enums\InvitationStatus;
@@ -88,7 +90,7 @@ new class extends Component {
         $named = fn (Builder $q) => $q->where('is_extra', false);
 
         return $this->event->invitations()
-            ->with(['guests.answers', 'latestMessage'])
+            ->with(['guests.answers', 'guests.contact', 'latestMessage', 'deliveries.contact'])
             ->when($this->search !== '', function (Builder $query): void {
                 $term = '%'.str_replace(['%', '_'], ['\%', '\_'], $this->search).'%';
                 $query->where(fn (Builder $q) => $q
@@ -354,6 +356,90 @@ new class extends Component {
         $this->event->update(['state' => EventState::from($state)]);
     }
 
+    /**
+     * Invitations not sent yet.
+     *
+     * @return Collection<int, Invitation>
+     */
+    private function unsentInvitations(): Collection
+    {
+        return $this->event->invitations()->with('guests.contact')->whereNull('sent_at')->get();
+    }
+
+    /**
+     * Sent invitations where someone named hasn't replied.
+     *
+     * @return Collection<int, Invitation>
+     */
+    private function unansweredInvitations(): Collection
+    {
+        return $this->event->invitations()->with('guests.contact')
+            ->whereNotNull('sent_at')
+            ->whereHas('guests', fn (Builder $g) => $g->where('is_extra', false)->where('status', GuestStatus::Pending))
+            ->get();
+    }
+
+    /**
+     * What "Send invitations" and "Send reminders" would send, for the confirmation dialog.
+     *
+     * @return array{invite: array{invitations: int, emails: int, texts: int, unreachable: int}, remind: array{invitations: int, emails: int, texts: int, unreachable: int}}
+     */
+    #[Computed]
+    public function sendPreview(): array
+    {
+        $send = app(SendInvitation::class);
+
+        return [
+            'invite' => $send->preview($this->unsentInvitations(), DeliveryKind::Invitation),
+            'remind' => $send->preview($this->unansweredInvitations(), DeliveryKind::Reminder),
+        ];
+    }
+
+    public function sendAll(string $kind, SendInvitation $send): void
+    {
+        $this->authorize('update', $this->event);
+        $kind = DeliveryKind::from($kind);
+
+        if ($this->event->state !== EventState::Published) {
+            Flux::toast(variant: 'warning', text: __('Publish the event before sending.'));
+
+            return;
+        }
+
+        $invitations = $kind === DeliveryKind::Invitation ? $this->unsentInvitations() : $this->unansweredInvitations();
+        $sent = $invitations->filter(fn (Invitation $i) => $send->handle($i->setRelation('event', $this->event), $kind) > 0)->count();
+
+        unset($this->sendPreview);
+        $this->refresh();
+        Flux::modal('send')->close();
+        Flux::toast(variant: 'success', text: $kind === DeliveryKind::Reminder
+            ? trans_choice('Reminder sent to :count household.|Reminders sent to :count households.', $sent)
+            : trans_choice('Invitation sent to :count household.|Invitations sent to :count households.', $sent));
+    }
+
+    public function sendOne(int $id, string $kind, SendInvitation $send): void
+    {
+        $this->authorize('update', $this->event);
+        $invitation = $this->event->invitations()->findOrFail($id)->setRelation('event', $this->event);
+
+        if ($this->event->state !== EventState::Published) {
+            Flux::toast(variant: 'warning', text: __('Publish the event before sending.'));
+
+            return;
+        }
+
+        $count = $send->handle($invitation, DeliveryKind::from($kind));
+
+        unset($this->sendPreview);
+        $this->refresh();
+        Flux::toast(
+            variant: $count > 0 ? 'success' : 'warning',
+            text: $count > 0
+                ? __('Sent to :name.', ['name' => $invitation->name])
+                : __(':name has no email or phone number to send to. Copy their link instead.', ['name' => $invitation->name]),
+        );
+    }
+
     private function refresh(): void
     {
         unset($this->invitations, $this->counts, $this->householdProgress, $this->activities,
@@ -422,6 +508,15 @@ new class extends Component {
                              x-on:click="navigator.clipboard.writeText(@js($event->publicUrl())); $flux.toast(@js(__('Shared link copied')))">
                     {{ __('Copy shared link') }}
                 </flux:button>
+                @if ($event->state === EventState::Published)
+                    <flux:modal.trigger name="send">
+                        <flux:button size="sm" icon="paper-airplane" variant="primary">{{ __('Send invitations') }}</flux:button>
+                    </flux:modal.trigger>
+                @else
+                    <flux:tooltip :content="__('Publish the event to send invitations')">
+                        <flux:button size="sm" icon="paper-airplane" disabled>{{ __('Send invitations') }}</flux:button>
+                    </flux:tooltip>
+                @endif
                 <flux:button size="sm" icon="pencil" :href="route('events.edit', $event)" wire:navigate>{{ __('Edit') }}</flux:button>
                 <flux:button size="sm" icon="arrow-down-tray" :href="route('events.export', $event)">{{ __('Export CSV') }}</flux:button>
             </div>
@@ -496,7 +591,7 @@ new class extends Component {
                             </div>
                             <x-invitation.meta :invitation="$invitation" class="mt-0.5" />
                         </div>
-                        <x-invitation.actions :invitation="$invitation" />
+                        <x-invitation.actions :invitation="$invitation" :can-send="$event->state === EventState::Published" />
                     </div>
                     @endunless
 
@@ -574,7 +669,7 @@ new class extends Component {
                                     </flux:dropdown>
                                     @if ($solo)
                                         <div class="-my-1 flex items-center">
-                                            <x-invitation.actions :invitation="$invitation" />
+                                            <x-invitation.actions :invitation="$invitation" :can-send="$event->state === EventState::Published" />
                                         </div>
                                     @endif
                                 </div>
@@ -703,6 +798,55 @@ new class extends Component {
                 <flux:button type="submit" variant="primary">{{ __('Invite') }}</flux:button>
             </div>
         </form>
+    </flux:modal>
+
+    {{-- Send invitations / reminders --}}
+    <flux:modal name="send" class="w-full max-w-md">
+        @php
+            $describe = fn (array $p) => collect([
+                $p['emails'] ? trans_choice(':count email|:count emails', $p['emails']) : null,
+                $p['texts'] ? trans_choice(':count text|:count texts', $p['texts']) : null,
+            ])->filter()->join(' and ');
+        @endphp
+        <div class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Send invitations') }}</flux:heading>
+                <flux:text>{{ __('Each household gets its private link by email and, where you have a phone number, by text.') }}</flux:text>
+            </div>
+
+            @php $invite = $this->sendPreview['invite']; @endphp
+            <div class="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
+                @if ($invite['invitations'] > 0)
+                    <flux:text>
+                        {{ trans_choice(':count household hasn\'t been sent an invitation yet.|:count households haven\'t been sent an invitation yet.', $invite['invitations']) }}
+                        {{ __('This sends :what.', ['what' => $describe($invite)]) }}
+                    </flux:text>
+                    <flux:button variant="primary" icon="paper-airplane" wire:click="sendAll('invitation')">{{ __('Send invitations') }}</flux:button>
+                @else
+                    <flux:text>{{ __('Everyone you can reach has been sent an invitation.') }}</flux:text>
+                @endif
+                @if ($invite['unreachable'] > 0)
+                    <flux:text size="sm" class="text-amber-600 dark:text-amber-400">
+                        {{ trans_choice(':count unsent household has no email or phone number. Copy its private link and send it yourself.|:count unsent households have no email or phone number. Copy their private links and send them yourself.', $invite['unreachable']) }}
+                    </flux:text>
+                @endif
+            </div>
+
+            @php $remind = $this->sendPreview['remind']; @endphp
+            @if ($remind['invitations'] > 0)
+                <div class="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
+                    <flux:text>
+                        {{ trans_choice(':count household hasn\'t replied.|:count households haven\'t replied.', $remind['invitations']) }}
+                        {{ __('A reminder goes only to the people who haven\'t answered: :what.', ['what' => $describe($remind)]) }}
+                    </flux:text>
+                    <flux:button icon="bell" wire:click="sendAll('reminder')">{{ __('Send reminders') }}</flux:button>
+                </div>
+            @endif
+
+            @unless (\App\Notifications\Channels\TwilioChannel::enabled())
+                <flux:text size="sm">{{ __('Text messages are off: add Twilio settings to turn them on. Until then, invitations go by email only.') }}</flux:text>
+            @endunless
+        </div>
     </flux:modal>
 
     {{-- Edit invitation modal --}}

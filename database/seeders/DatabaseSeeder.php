@@ -46,7 +46,14 @@ class DatabaseSeeder extends Seeder
             $household = $host->households()->create(['name' => $name]);
 
             foreach ($members as $member) {
-                $household->contacts()->save($host->contacts()->make(['name' => $member]));
+                $household->contacts()->save($host->contacts()->make([
+                    'name' => $member,
+                    // Adults get an email; Priya also has a mobile for trying text invitations.
+                    'email' => in_array($member, ['Jane Smith', 'Maria Garcia', 'Wei Chen', 'Priya Patel'], true)
+                        ? str($member)->lower()->replace(' ', '.').'@example.com'
+                        : null,
+                    'phone' => $member === 'Priya Patel' ? '+12025550143' : null,
+                ]));
             }
 
             $invitations[$name] = $invite->forHousehold($event, $household);

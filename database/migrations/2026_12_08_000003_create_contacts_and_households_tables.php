@@ -22,7 +22,8 @@ return new class extends Migration
             $table->foreignId('household_id')->nullable()->constrained()->nullOnDelete();
             $table->string('name');
             $table->string('email')->nullable();
-            $table->string('phone')->nullable();
+            $table->string('phone', 20)->nullable()->index(); // E.164
+            $table->timestamp('sms_opted_out_at')->nullable(); // replied STOP; no texts until START
             $table->text('notes')->nullable();
             $table->timestamps();
 

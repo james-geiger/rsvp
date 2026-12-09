@@ -3,6 +3,7 @@
 namespace App\Actions\Rsvp;
 
 use App\Models\User;
+use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,7 +17,7 @@ class ImportContacts
     public const MAX_ROWS = 1000;
 
     /**
-     * @return array{contacts: int, households: int, skipped: int}
+     * @return array{contacts: int, households: int, skipped: int, bad_phones: int}
      */
     public function handle(User $user, string $path): array
     {
@@ -47,7 +48,7 @@ class ImportContacts
         fclose($handle);
 
         return DB::transaction(function () use ($user, $rows, $col, $nameAt): array {
-            $stats = ['contacts' => 0, 'households' => 0, 'skipped' => 0];
+            $stats = ['contacts' => 0, 'households' => 0, 'skipped' => 0, 'bad_phones' => 0];
             $households = [];
 
             foreach ($rows as $row) {
@@ -63,7 +64,9 @@ class ImportContacts
                 $contact = $user->contacts()->where('name', $name)->where('email', $email)->first();
 
                 if ($contact === null) {
-                    $contact = $user->contacts()->create(['name' => $name, 'email' => $email, 'phone' => mb_substr($col($row, 'phone'), 0, 50) ?: null]);
+                    $phone = PhoneNumber::normalize($col($row, 'phone'));
+                    $stats['bad_phones'] += $phone === null && $col($row, 'phone') !== '' ? 1 : 0;
+                    $contact = $user->contacts()->create(['name' => $name, 'email' => $email, 'phone' => $phone]);
                     $stats['contacts']++;
                 }
 

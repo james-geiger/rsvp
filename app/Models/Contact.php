@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Notifications\Notifiable;
 
 /**
  * An entry in a host's address book.
@@ -17,7 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $household_id
  * @property string $name
  * @property string|null $email
- * @property string|null $phone
+ * @property string|null $phone E.164
+ * @property CarbonImmutable|null $sms_opted_out_at
  * @property string|null $notes
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -26,7 +28,32 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Contact extends Model
 {
     /** @use HasFactory<ContactFactory> */
-    use HasFactory;
+    use HasFactory, Notifiable;
+
+    protected function casts(): array
+    {
+        return ['sms_opted_out_at' => 'datetime'];
+    }
+
+    public function canReceiveEmail(): bool
+    {
+        return filled($this->email);
+    }
+
+    public function canReceiveSms(): bool
+    {
+        return filled($this->phone) && $this->sms_opted_out_at === null;
+    }
+
+    public function routeNotificationForMail(): ?string
+    {
+        return $this->email;
+    }
+
+    public function routeNotificationForTwilio(): ?string
+    {
+        return $this->canReceiveSms() ? $this->phone : null;
+    }
 
     /**
      * @return BelongsTo<User, $this>

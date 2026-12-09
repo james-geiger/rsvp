@@ -12,7 +12,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Twilio can't send a CSRF token; the webhook checks Twilio's signature instead.
+        $middleware->validateCsrfTokens(except: ['webhooks/twilio']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

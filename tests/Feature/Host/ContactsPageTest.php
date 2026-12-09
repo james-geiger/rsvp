@@ -139,7 +139,7 @@ test('a CSV import creates contacts and groups them into households', function (
 
     $csv = "\u{FEFF}Name,Email,Phone,Household\n"
         ."Jane Smith,jane@example.com,,The Smiths\n"
-        ."John Smith,,555-1234,The Smiths\n"
+        ."John Smith,,(202) 555-0143,The Smiths\n"
         ."Priya Patel,priya@example.com,,\n"
         .",nobody@example.com,,\n";
 
@@ -153,7 +153,7 @@ test('a CSV import creates contacts and groups them into households', function (
     expect($this->host->contacts()->orderBy('name')->pluck('name')->all())->toBe(['Jane Smith', 'John Smith', 'Priya Patel'])
         ->and($smiths->name)->toBe('The Smiths')
         ->and($smiths->contacts()->orderBy('name')->pluck('name')->all())->toBe(['Jane Smith', 'John Smith'])
-        ->and($this->host->contacts()->firstWhere('name', 'John Smith')->phone)->toBe('555-1234');
+        ->and($this->host->contacts()->firstWhere('name', 'John Smith')->phone)->toBe('+12025550143');
 });
 
 test('a CSV without a name column is rejected', function () {

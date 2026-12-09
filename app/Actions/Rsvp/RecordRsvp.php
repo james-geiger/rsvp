@@ -8,6 +8,7 @@ use App\Enums\RsvpActor;
 use App\Models\EventQuestion;
 use App\Models\Guest;
 use App\Models\Invitation;
+use App\Notifications\HouseholdReplied;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -122,6 +123,10 @@ class RecordRsvp
                 $invitation->activities()->create(['actor' => $actor, 'message' => $message]);
             }
         });
+
+        if ($actor === RsvpActor::Guest) {
+            $invitation->event->host->notify(new HouseholdReplied($invitation, $message !== '' ? $message : null));
+        }
 
         return $invitation->unsetRelation('guests')->load('guests.answers');
     }
