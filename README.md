@@ -1,66 +1,104 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# RSVP
 
-<p align="center">
-<a href="https://travis-ci.org/laravel/framework"><img src="https://travis-ci.org/laravel/framework.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A self-hosted app for invitations and replies, built for households: send one private link to a family, and everyone on it answers for themselves.
 
-## About Laravel
+- **Events** have a cover photo, date and time zone, place, reply-by date and your own questions (meal choice, dietary needs, anything else). You can rename or switch off each reply option (Going / Maybe / Can't go).
+- **Invite-only or open.** Invite-only events reach guests through private links, and you choose whether the event page itself is public. Open events let anyone with the shared link sign up.
+- **Households.** Each invitation lists named guests and can allow a set number of extra guests, or unlimited. Guests find their invitation by name on the shared page, or open it from their private link.
+- **Sending.** Invitations and reminders go by email and, optionally, by text through Twilio. A reminder goes out automatically a few days before the reply-by date, and you get an email each time a household replies.
+- **The host's view** groups the guest list by household, with filters, search, answers, an activity feed and CSV export. You can also duplicate an event for next year.
+- **Contacts** can be added one at a time or imported from CSV. Phone numbers are stored in international format.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Built with Laravel 13, Livewire 4, Flux and Tailwind 4. Pages follow the system's light or dark setting.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Requirements
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.3 or newer, with the `pdo_sqlite` extension (or the driver for MySQL or PostgreSQL)
+- Composer 2
+- Node 22 and npm, to build the front end
+- A mail service for production: SMTP, Postmark, Resend or Amazon SES
+- Optional: a Twilio account for text messages
 
-## Learning Laravel
+## Quick start
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+```bash
+git clone https://github.com/james-geiger/rsvp.git
+cd rsvp
+composer setup
+```
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+`composer setup` installs the dependencies and creates `.env` with an app key. It also creates the SQLite database, links public storage for cover photos, and builds the front end.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains over 2000 video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Then run the app, the queue worker, the scheduler and Vite together:
 
-## Laravel Sponsors
+```bash
+composer dev
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the Laravel [Patreon page](https://patreon.com/taylorotwell).
+Open http://localhost:8000 and sign up.
 
-### Premium Partners
+To explore with sample data instead, seed a demo event with four households:
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Cubet Techno Labs](https://cubettech.com)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[Many](https://www.many.co.uk)**
-- **[Webdock, Fast VPS Hosting](https://www.webdock.io/en)**
-- **[DevSquad](https://devsquad.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[OP.GG](https://op.gg)**
-- **[WebReinvent](https://webreinvent.com/?utm_source=laravel&utm_medium=github&utm_campaign=patreon-sponsors)**
-- **[Lendio](https://lendio.com)**
+```bash
+php artisan migrate:fresh --seed
+```
 
-## Contributing
+Then log in as `test@example.com` with the password `password`. This is for local use only; never seed a production database.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Configuration
 
-## Code of Conduct
+Everything is set in `.env`. The settings below are the ones that matter most.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Setting | What it does |
+| --- | --- |
+| `APP_URL` | The public address of the site. It is used in invitation links, so it must be the address guests can reach. |
+| `APP_NAME` | Shown in the page title and in email headers. |
+| `DB_CONNECTION` | `sqlite` by default. Use `mysql` or `pgsql` with the matching `DB_*` settings. |
+| `MAIL_MAILER`, `MAIL_FROM_ADDRESS` | How email is sent. `log` writes messages to `storage/logs` instead of sending them, which is useful for trying things out. Replies to guest emails go to the host's own address. |
+| `QUEUE_CONNECTION` | `database` by default. Invitations, reminders and reply alerts are queued, so a queue worker must be running. |
+| `RSVP_ALLOW_REGISTRATION` | `true` lets anyone create an account. Set it to `false` once your own account exists. |
+| `RSVP_PHONE_REGION` | The country assumed for phone numbers typed without a country code, as an ISO code (`US`, `GB`, `CA`, …). |
+| `RSVP_REMINDER_DAYS` | How many days before the reply-by date the automatic reminder goes out (default 3). |
 
-## Security Vulnerabilities
+### Text messages (optional)
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+With no Twilio settings, everything goes by email only. To turn texts on:
 
-## License
+1. In Twilio, buy a number that can send SMS, or create a Messaging Service.
+2. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, plus either `TWILIO_FROM` (the number, as `+15551234567`) or `TWILIO_MESSAGING_SERVICE_SID`.
+3. Set the number's incoming-message webhook to `POST {APP_URL}/webhooks/twilio`. Requests are checked against Twilio's signature, so `APP_URL` must match the address Twilio calls.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Guests who reply STOP get no more texts, and are marked "no texts" in Contacts. START turns texts back on. US numbers may also need A2P 10DLC registration in Twilio before carriers deliver texts.
+
+## Running in production
+
+Serve `public/` with PHP-FPM behind nginx or Caddy, or use a platform such as Laravel Cloud or Forge. Then:
+
+```bash
+composer install --no-dev --optimize-autoloader
+npm ci && npm run build
+php artisan migrate --force
+php artisan storage:link
+php artisan optimize
+```
+
+Two background processes are needed:
+
+- **Queue worker.** Keep `php artisan queue:work --tries=3` running under Supervisor or systemd, and restart it after each deploy with `php artisan queue:restart`.
+- **Scheduler.** Add one cron entry. The scheduler sends automatic reminders every hour and deletes abandoned sign-ups on open events once a day.
+
+  ```
+  * * * * * cd /path/to/rsvp && php artisan schedule:run >> /dev/null 2>&1
+  ```
+
+Back up the database and `storage/app/public` (the cover photos). Invitation links contain unguessable tokens, so serve the site over HTTPS.
+
+## Development
+
+```bash
+composer dev        # app, queue, scheduler and Vite
+composer test       # Pint check, PHPStan and the Pest suite
+composer lint       # fix code style
+```
+
+Guest pages live in `resources/views/pages/rsvp`, host pages in `resources/views/pages/events` and `resources/views/pages/contacts`, and the domain logic in `app/Actions`.
