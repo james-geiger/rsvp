@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Contact;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class ContactPolicy
 {
@@ -17,18 +18,24 @@ class ContactPolicy
         return true;
     }
 
-    public function view(User $user, Contact $model): bool
+    public function view(User $user, Contact $model): Response
     {
-        return $user->id === $model->user_id;
+        return ($user->id === $model->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
-    public function update(User $user, Contact $model): bool
+    public function update(User $user, Contact $model): Response
     {
-        return $user->id === $model->user_id;
+        return ($user->id === $model->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
-    public function delete(User $user, Contact $model): bool
+    public function delete(User $user, Contact $model): Response
     {
-        return $user->id === $model->user_id;
+        return ($user->id === $model->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 }

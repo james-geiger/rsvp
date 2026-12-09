@@ -32,10 +32,20 @@ test('host pages render with seeded data', function () {
 test('hosts cannot open another host\'s event', function () {
     $this->actingAs(User::factory()->create());
 
-    $this->get(route('events.show', $this->event))->assertForbidden();
-    $this->get(route('events.edit', $this->event))->assertForbidden();
-    $this->get(route('events.export', $this->event))->assertForbidden();
+    $this->get(route('events.show', $this->event))->assertNotFound();
+    $this->get(route('events.edit', $this->event))->assertNotFound();
+    $this->get(route('events.export', $this->event))->assertNotFound();
     $this->get(route('events.index'))->assertDontSee('Summer Garden Party');
+});
+
+test('host event pages are addressed by an unguessable ulid, not the numeric id', function () {
+    $this->actingAs($this->host);
+
+    expect(route('events.show', $this->event))->toEndWith('/events/'.$this->event->ulid)
+        ->and($this->event->ulid)->toMatch('/^[0-9a-z]{26}$/');
+
+    $this->get('/events/'.$this->event->id)->assertNotFound();
+    $this->get(route('events.show', $this->event))->assertOk();
 });
 
 test('the dashboard lists upcoming, past and draft events separately', function () {

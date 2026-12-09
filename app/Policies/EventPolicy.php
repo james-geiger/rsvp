@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Event;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class EventPolicy
 {
@@ -17,18 +18,24 @@ class EventPolicy
         return true;
     }
 
-    public function view(User $user, Event $event): bool
+    public function view(User $user, Event $event): Response
     {
-        return $user->id === $event->user_id;
+        return ($user->id === $event->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
-    public function update(User $user, Event $event): bool
+    public function update(User $user, Event $event): Response
     {
-        return $user->id === $event->user_id;
+        return ($user->id === $event->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
-    public function delete(User $user, Event $event): bool
+    public function delete(User $user, Event $event): Response
     {
-        return $user->id === $event->user_id;
+        return ($user->id === $event->user_id)
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 }

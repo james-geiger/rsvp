@@ -8,6 +8,7 @@ use App\Enums\GuestStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +19,7 @@ use Illuminate\Support\Str;
 
 /**
  * @property int $id
+ * @property string $ulid
  * @property int $user_id
  * @property string $title
  * @property string|null $description
@@ -47,7 +49,25 @@ use Illuminate\Support\Str;
 class Event extends Model
 {
     /** @use HasFactory<EventFactory> */
-    use HasFactory;
+    use HasFactory, HasUlids;
+
+    /**
+     * The ulid column is generated on create; the numeric id stays the primary key.
+     *
+     * @return list<string>
+     */
+    public function uniqueIds(): array
+    {
+        return ['ulid'];
+    }
+
+    /**
+     * Host pages are addressed by ulid, never by the sequential id.
+     */
+    public function getRouteKeyName(): string
+    {
+        return 'ulid';
+    }
 
     protected $attributes = [
         'state' => 'draft',
