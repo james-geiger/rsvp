@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -47,7 +48,10 @@ new class extends Component {
 
     public function updatedCover(): void
     {
-        $this->validate(['cover' => ['image', 'max:5120']]);
+        $this->validate(['cover' => ['image', 'max:5120']], [
+            'cover.image' => __('The cover must be an image file (JPG, PNG, GIF or WebP).'),
+            'cover.max' => __('The cover image must be 5 MB or smaller.'),
+        ]);
         $this->removeCover = false;
     }
 
@@ -78,9 +82,18 @@ new class extends Component {
             $this->authorize('update', $this->event);
         }
 
-        $this->validate(['cover' => ['nullable', 'image', 'max:5120']]);
+        try {
+            $this->validate(['cover' => ['nullable', 'image', 'max:5120']], [
+                'cover.image' => __('The cover must be an image file (JPG, PNG, GIF or WebP).'),
+                'cover.max' => __('The cover image must be 5 MB or smaller.'),
+            ]);
 
-        $event = $this->form->save(Auth::user());
+            $event = $this->form->save(Auth::user());
+        } catch (ValidationException $e) {
+            $this->dispatch('event-form-invalid');
+
+            throw $e;
+        }
 
         if ($this->cover || $this->removeCover) {
             if ($event->cover_image_path) {
@@ -102,8 +115,10 @@ new class extends Component {
 }; ?>
 
 <div class="mx-auto w-full max-w-3xl">
-    <form wire:submit="save" class="space-y-10"
+    <form wire:submit="save" class="space-y-10" novalidate
           x-data
+          x-on:event-form-invalid.window="setTimeout(() => $refs.errors?.scrollIntoView({ behavior: 'smooth', block: 'center' }))"
+          x-on:submit.capture="const partial = $el.querySelector('input[data-partial]'); if (partial) { $event.preventDefault(); $event.stopImmediatePropagation(); partial.focus() }"
           x-init="if (! $wire.form.timezone || $wire.form.timezone === 'UTC') { $wire.form.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone }">
         <div class="flex items-center justify-between gap-4">
             <div>
@@ -114,6 +129,21 @@ new class extends Component {
             </div>
             <flux:button variant="primary" type="submit">{{ $event ? __('Save') : __('Create event') }}</flux:button>
         </div>
+
+        @if ($errors->any())
+            <div x-ref="errors" tabindex="-1">
+                <flux:callout variant="danger" icon="exclamation-circle"
+                              :heading="trans_choice('Fix this before saving:|Fix these :count things before saving:', count($errors->all()))">
+                    <flux:callout.text>
+                        <ul class="list-disc space-y-1 ps-5">
+                            @foreach (array_unique($errors->all()) as $message)
+                                <li>{{ $message }}</li>
+                            @endforeach
+                        </ul>
+                    </flux:callout.text>
+                </flux:callout>
+            </div>
+        @endif
 
         {{-- Cover --}}
         <section class="space-y-3">
@@ -147,14 +177,14 @@ new class extends Component {
 
         {{-- Details --}}
         <section class="space-y-6">
-            <flux:input wire:model.live.debounce.400ms="form.title" :label="__('Title')" required autofocus />
+            <flux:input wire:model.live.debounce.400ms="form.title" :label="__('Title')" autofocus />
             <flux:textarea wire:model="form.description" :label="__('Description')" rows="4" :placeholder="__('What should guests know?')" />
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <flux:input type="date" wire:model="form.start_date" :label="__('Date')" required />
-                <flux:input type="time" wire:model="form.start_time" :label="__('Starts')" required />
-                <flux:input type="date" wire:model="form.end_date" :label="__('End date')" :badge="__('Optional')" />
-                <flux:input type="time" wire:model="form.end_time" :label="__('Ends')" :badge="__('Optional')" />
+                <x-date-input model="form.start_date" :label="__('Date')" />
+                <x-time-input model="form.start_time" :label="__('Starts')" />
+                <x-date-input model="form.end_date" :label="__('End date')" :badge="__('Optional')" />
+                <x-time-input model="form.end_time" :label="__('Ends')" :badge="__('Optional')" />
             </div>
 
             <flux:select wire:model="form.timezone" :label="__('Time zone')">
@@ -233,8 +263,8 @@ new class extends Component {
                                       :unlimited="$form->unlimited_extra_guests"
                                       :label="__('Extra guests per invitation')"
                                       :description="__('How many unnamed guests each household may add. You can change this per household.')" />
-                <flux:input type="date" wire:model="form.rsvp_deadline" :label="__('Reply by')" :badge="__('Optional')"
-                            :description="__('Guests can\'t change their answer after this day.')" />
+                <x-date-input model="form.rsvp_deadline" :label="__('Reply by')" :badge="__('Optional')"
+                              :description="__('Guests can\'t change their answer after this day.')" />
             </div>
 
             <flux:switch wire:model="form.show_guest_list" :label="__('Show the guest list to guests')" align="left"

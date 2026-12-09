@@ -65,7 +65,7 @@ test('on an invite-only event, an unknown name does not create an invitation', f
 test('on an open event, a new name signs the person up and sends them to their own link', function () {
     $this->event->update(['access' => EventAccess::Open, 'details_public' => false]);
 
-    $this->get($this->event->publicUrl())->assertSee(['Reply', 'The Garden Room']); // open events always show details
+    $this->get($this->event->publicUrl())->assertSee(['no invitation needed', 'The Garden Room']); // open events always show details
 
     $page = Livewire::test('pages::rsvp.event', ['event' => $this->event])->set('name', ' Walk In ')->call('find');
 

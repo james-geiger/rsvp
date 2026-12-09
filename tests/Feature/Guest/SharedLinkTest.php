@@ -64,5 +64,17 @@ test('the calendar file is valid, escaped and folded', function () {
         ->and(collect($lines)->every(fn ($l) => strlen($l) <= 75))->toBeTrue()
         ->and($unfolded)->toContain('SUMMARY:Dinner\; drinks\, and dessert')
         ->and($unfolded)->toContain('\nSecond line')
-        ->and($unfolded)->toContain('DTSTART:'.$this->event->starts_at->utc()->format('Ymd\THis\Z'));
+        ->and($unfolded)->toContain('DTSTART;TZID=America/Chicago:'.$this->event->localStartsAt()->format('Ymd\THis'))
+        ->and($unfolded)->toContain("BEGIN:VTIMEZONE\r\nTZID:America/Chicago")
+        ->and($unfolded)->toContain('TZOFFSETTO:-0500')
+        ->and($unfolded)->toContain('TZOFFSETTO:-0600');
+});
+
+test('google calendar links use the event\'s own time zone', function () {
+    $url = $this->event->googleCalendarUrl($this->event->publicUrl());
+    parse_str(parse_url($url, PHP_URL_QUERY), $query);
+
+    expect($query['ctz'])->toBe('America/Chicago')
+        ->and($query['dates'])->toStartWith($this->event->localStartsAt()->format('Ymd\THis').'/')
+        ->and($query['dates'])->not->toContain('Z');
 });

@@ -1,6 +1,9 @@
 <?php
 
+use App\Actions\Rsvp\CreateInvitation;
 use App\Models\Contact;
+use App\Models\Event;
+use App\Models\Guest;
 use App\Models\Household;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -163,4 +166,84 @@ test('a CSV without a name column is rejected', function () {
         ->assertHasErrors('file');
 
     expect($this->host->contacts()->count())->toBe(0);
+});
+
+test('closing the contact modal clears it, so the next one starts blank', function () {
+    $contact = Contact::factory()->for($this->host, 'owner')->create(['name' => 'Jane Smith', 'email' => 'jane@example.com']);
+
+    Livewire::test('pages::contacts.index')
+        ->call('newContact')
+        ->set('name', 'Half Typed')
+        ->set('email', 'not-an-email')
+        ->call('saveContact')
+        ->assertHasErrors('email')
+        ->call('resetContactForm')
+        ->assertHasNoErrors()
+        ->assertSet('name', '')
+        ->assertSet('email', '')
+        ->call('editContact', $contact->id)
+        ->assertSet('name', 'Jane Smith')
+        ->call('resetContactForm')
+        ->assertSet('contactId', null)
+        ->assertSet('name', '');
+});
+
+test('a host starts a household from the first contact and adds the rest to it', function () {
+    $page = Livewire::test('pages::contacts.index')
+        ->call('newContact')
+        ->set('name', 'Tom Jones')
+        ->call('startNewHousehold')
+        ->assertSet('newHouseholdName', 'The Joneses')
+        ->call('saveContact', true)
+        ->assertHasNoErrors()
+        ->assertDispatched('contact-next')
+        ->assertSet('name', '')
+        ->assertSet('creatingHousehold', false);
+
+    $household = Household::sole();
+    expect($household->name)->toBe('The Joneses')
+        ->and($household->user_id)->toBe($this->host->id)
+        ->and($page->get('contactHouseholdId'))->toBe($household->id);
+
+    $page->set('name', 'Mary Jones')->call('saveContact');
+
+    expect($household->contacts()->orderBy('name')->pluck('name')->all())->toBe(['Mary Jones', 'Tom Jones']);
+});
+
+test('a new household needs a name', function () {
+    Livewire::test('pages::contacts.index')
+        ->call('newContact')
+        ->set('name', 'Cher')
+        ->call('startNewHousehold')
+        ->assertSet('newHouseholdName', '')
+        ->call('saveContact')
+        ->assertHasErrors(['newHouseholdName' => 'required']);
+
+    expect(Contact::count())->toBe(0)->and(Household::count())->toBe(0);
+});
+
+test('renaming a contact renames them on their invitations', function () {
+    $event = Event::factory()->for($this->host, 'host')->create();
+    $household = Household::factory()->for($this->host, 'owner')->create(['name' => 'The Smiths']);
+    $jane = Contact::factory()->for($this->host, 'owner')->create(['name' => 'Jane Smith', 'household_id' => $household->id]);
+    $create = app(CreateInvitation::class);
+
+    $own = $create->handle($event, 'Jane Smith', [$jane]);
+    $custom = $create->handle($event, 'Jane and friends', [$jane]);
+    $family = $create->forHousehold($event, $household);
+
+    Livewire::test('pages::contacts.index')
+        ->call('editContact', $jane->id)
+        ->set('name', 'Jane Doe')
+        ->call('saveContact')
+        ->assertHasNoErrors();
+
+    expect(Guest::where('contact_id', $jane->id)->pluck('name')->unique()->all())->toBe(['Jane Doe'])
+        ->and($own->fresh()->name)->toBe('Jane Doe')
+        ->and($custom->fresh()->name)->toBe('Jane and friends')
+        ->and($family->fresh()->name)->toBe('The Smiths');
+
+    $household->update(['name' => 'The Does']);
+
+    expect($family->fresh()->name)->toBe('The Does');
 });

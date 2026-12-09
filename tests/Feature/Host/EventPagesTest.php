@@ -113,6 +113,22 @@ test('the event form rejects no response options and an end before the start', f
         ->assertHasErrors(['form.response_options', 'form.end_time']);
 });
 
+test('the event form explains what is wrong and lists it at the top', function () {
+    Livewire::test('pages::events.form')
+        ->set('form.start_time', 'half past six')
+        ->set('form.end_time', '21:00')
+        ->set('form.timezone', 'UTC')
+        ->call('save')
+        ->assertHasErrors([
+            'form.title' => 'Give your event a title.',
+            'form.start_date' => 'Choose the date of your event.',
+            'form.start_time' => 'date_format',
+            'form.end_date' => 'Choose an end date to go with the end time, or clear the end time.',
+        ])
+        ->assertDispatched('event-form-invalid')
+        ->assertSee('Fix these 4 things before saving:');
+});
+
 test('editing reorders, updates and removes questions', function () {
     [$dietary, $meal] = $this->event->questions->all();
 
@@ -333,4 +349,19 @@ test('a one-person invitation is a single row; a household keeps its header', fu
     $priya->update(['name' => 'The Patels']);
 
     $page()->assertSee(['The Patels', '1 guest · may bring 1 more']);
+});
+
+test('closing the invite modal clears what was entered', function () {
+    $this->event->update(['default_extra_guests' => 2]);
+
+    Livewire::test('pages::events.show', ['event' => $this->event])
+        ->set('inviteMode', 'people')
+        ->set('inviteNewNames', "Ann Lee\nBo Kim")
+        ->set('inviteName', 'Somebody')
+        ->set('inviteExtraGuests', 7)
+        ->call('resetInviteForm')
+        ->assertSet('inviteMode', 'people')
+        ->assertSet('inviteNewNames', '')
+        ->assertSet('inviteName', '')
+        ->assertSet('inviteExtraGuests', 2);
 });

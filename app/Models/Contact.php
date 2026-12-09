@@ -35,6 +35,29 @@ class Contact extends Model
         return ['sms_opted_out_at' => 'datetime'];
     }
 
+    /**
+     * Guests keep a copy of their contact's name, so a rename carries over to every invitation
+     * this contact is on. An invitation named after them (one made for just this person) is
+     * renamed too; one the host named something else keeps its name.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Contact $contact): void {
+            if (! $contact->wasChanged('name')) {
+                return;
+            }
+
+            $old = (string) $contact->getOriginal('name');
+
+            Guest::where('contact_id', $contact->id)->update(['name' => $contact->name]);
+
+            Invitation::where('name', $old)
+                ->whereNull('household_id')
+                ->whereHas('guests', fn ($q) => $q->where('contact_id', $contact->id))
+                ->update(['name' => $contact->name]);
+        });
+    }
+
     public function canReceiveEmail(): bool
     {
         return filled($this->email);

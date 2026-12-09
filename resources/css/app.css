@@ -61,6 +61,19 @@ select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
 }
 
+/* An empty date field shows a placeholder (or, in Safari, today's date): mute it so it can't pass for a value. */
+input[type='date'][data-empty],
+input[type='date'][data-empty]::-webkit-datetime-edit,
+input[type='date'][data-empty]::-webkit-datetime-edit-fields-wrapper {
+    color: var(--color-zinc-400);
+}
+
+.dark input[type='date'][data-empty],
+.dark input[type='date'][data-empty]::-webkit-datetime-edit,
+.dark input[type='date'][data-empty]::-webkit-datetime-edit-fields-wrapper {
+    color: var(--color-zinc-500);
+}
+
 /* \[:where(&)\]:size-4 {
     @apply size-4;
 } */

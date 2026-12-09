@@ -26,6 +26,21 @@ class Household extends Model
     use HasFactory;
 
     /**
+     * Invitations made for a household are named after it. Renaming the household renames
+     * those, unless the host gave the invitation a name of its own.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Household $household): void {
+            if ($household->wasChanged('name')) {
+                Invitation::where('household_id', $household->id)
+                    ->where('name', $household->getOriginal('name'))
+                    ->update(['name' => $household->name]);
+            }
+        });
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function owner(): BelongsTo

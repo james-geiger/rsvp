@@ -241,11 +241,34 @@ new class extends Component {
             $invited = count($guests) === 1 ? $guests[0]->name : trans_choice(':count person|:count people', count($guests));
         }
 
-        $this->reset('inviteHouseholdId', 'inviteContactIds', 'inviteNewNames', 'inviteName', 'inviteContactSearch');
-        $this->resetInviteAllowance();
+        $this->resetInviteForm();
         $this->refresh();
         Flux::modal('invite')->close();
         Flux::toast(variant: 'success', text: __(':name invited.', ['name' => $invited]));
+    }
+
+    /** Runs when the invite modal closes, however it closes. Keeps the household/people choice. */
+    public function resetInviteForm(): void
+    {
+        $this->reset('inviteHouseholdId', 'inviteContactIds', 'inviteNewNames', 'inviteName', 'inviteContactSearch');
+        $this->resetInviteAllowance();
+        $this->resetValidation();
+    }
+
+    /**
+     * Runs when the edit-invitation modal closes, however it closes. Keeps editingId so the
+     * dialog doesn't empty out while it animates closed.
+     */
+    public function resetEditInvitationForm(): void
+    {
+        $this->reset('editName', 'editExtraGuests', 'editUnlimited', 'editNewGuest');
+        $this->resetValidation();
+    }
+
+    /** Runs when the duplicate modal closes, however it closes. */
+    public function resetDuplicateForm(): void
+    {
+        $this->reset('duplicateWithGuests');
     }
 
     private function inviteAllowance(): ?int
@@ -771,7 +794,7 @@ new class extends Component {
     </div>
 
     {{-- Invite modal --}}
-    <flux:modal name="invite" class="w-full max-w-lg">
+    <flux:modal name="invite" class="w-full max-w-lg" wire:close="resetInviteForm">
         <form wire:submit="invite" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Invite') }}</flux:heading>
@@ -792,7 +815,8 @@ new class extends Component {
                         </flux:callout.text>
                     </flux:callout>
                 @else
-                    <flux:select wire:model.live="inviteHouseholdId" :label="__('Household')" :placeholder="__('Choose a household…')">
+                    <flux:select wire:model.live="inviteHouseholdId" :label="__('Household')">
+                            <flux:select.option value="">{{ __('Choose a household…') }}</flux:select.option>
                         @foreach ($this->availableHouseholds as $household)
                             <flux:select.option :value="$household->id">{{ $household->name }} ({{ $household->contacts_count }})</flux:select.option>
                         @endforeach
@@ -801,15 +825,15 @@ new class extends Component {
             @else
                 <div class="space-y-2">
                     <flux:input wire:model.live.debounce.300ms="inviteContactSearch" icon="magnifying-glass" size="sm" :placeholder="__('Search contacts')" />
-                    <div class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
+                    <flux:checkbox.group wire:model="inviteContactIds" class="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
                         @forelse ($this->availableContacts as $contact)
-                            <flux:checkbox wire:model="inviteContactIds" :value="$contact->id" :label="$contact->name" wire:key="pick-{{ $contact->id }}" />
+                            <flux:checkbox :value="$contact->id" :label="$contact->name" wire:key="pick-{{ $contact->id }}" />
                         @empty
                             <flux:text size="sm" class="p-1">
                                 {{ $inviteContactSearch !== '' ? __('No one matches. Add them as new people below.') : (Auth::user()->contacts()->exists() ? __('Everyone in your contacts is invited. Add new people below.') : __('No contacts yet. Add new people below.')) }}
                             </flux:text>
                         @endforelse
-                    </div>
+                    </flux:checkbox.group>
                     <flux:error name="inviteContactIds" />
                 </div>
                 <flux:textarea wire:model="inviteNewNames" rows="2" :label="__('New people')" :description="__('One name per line. They\'ll be added to your contacts.')" />
@@ -830,7 +854,7 @@ new class extends Component {
     </flux:modal>
 
     {{-- Duplicate --}}
-    <flux:modal name="duplicate" class="w-full max-w-md">
+    <flux:modal name="duplicate" class="w-full max-w-md" wire:close="resetDuplicateForm">
         <form wire:submit="duplicate" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Duplicate event') }}</flux:heading>
@@ -895,7 +919,7 @@ new class extends Component {
     </flux:modal>
 
     {{-- Edit invitation modal --}}
-    <flux:modal name="edit-invitation" class="w-full max-w-lg">
+    <flux:modal name="edit-invitation" class="w-full max-w-lg" wire:close="resetEditInvitationForm">
         @if ($this->editing)
             <div class="space-y-6">
                 <flux:heading size="lg">{{ __('Edit invitation') }}</flux:heading>

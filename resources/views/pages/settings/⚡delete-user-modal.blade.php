@@ -23,9 +23,16 @@ new class extends Component {
 
         $this->redirect('/', navigate: true);
     }
+
+    /** Runs when the modal closes: don't keep the password or its error around. */
+    public function resetForm(): void
+    {
+        $this->reset('password');
+        $this->resetValidation();
+    }
 }; ?>
 
-<flux:modal name="confirm-user-deletion" :show="$errors->isNotEmpty()" focusable class="max-w-lg">
+<flux:modal name="confirm-user-deletion" :show="$errors->isNotEmpty()" focusable class="max-w-lg" wire:close="resetForm">
     <form method="POST" wire:submit="deleteUser" class="space-y-6">
         <div>
             <flux:heading size="lg">{{ __('Are you sure you want to delete your account?') }}</flux:heading>

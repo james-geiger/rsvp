@@ -188,7 +188,8 @@ class Event extends Model
 
     public function googleCalendarUrl(string $detailsUrl): string
     {
-        $format = fn (CarbonImmutable $time) => $time->utc()->format('Ymd\THis\Z');
+        // Local times plus ctz, so Google shows the event in the host's stated zone.
+        $format = fn (CarbonImmutable $time) => $time->setTimezone($this->timezone)->format('Ymd\THis');
 
         return 'https://calendar.google.com/calendar/render?'.http_build_query([
             'action' => 'TEMPLATE',

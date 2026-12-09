@@ -36,7 +36,10 @@ new class extends Component {
     public function find(FindInvitationsByName $finder, CreateInvitation $create): void
     {
         $this->validate(['name' => ['required', 'string', 'min:3', 'max:255']], [
-            'name.min' => __('Enter your full name as the host would have written it.'),
+            'name.required' => __('Enter your name to continue.'),
+            'name.min' => $this->event->isOpen()
+                ? __('Enter your first and last name.')
+                : __('Enter your full name as the host would have written it.'),
         ]);
 
         $key = 'rsvp-lookup:'.$this->event->id.':'.request()->ip();
@@ -64,9 +67,13 @@ new class extends Component {
             return;
         }
 
-        $this->addError('name', $matches->isEmpty()
-            ? __('We couldn\'t find that name on the guest list. Try your full name as :host would have written it.', ['host' => $this->event->host->name])
-            : __('More than one invitation matches that name. Please ask :host for your personal link.', ['host' => $this->event->host->name]));
+        $host = ['host' => $this->event->host->name];
+
+        $this->addError('name', match (true) {
+            $matches->isEmpty() => __('We couldn\'t find that name on the guest list. Try your full name as :host would have written it.', $host),
+            $this->event->isOpen() => __('More than one guest goes by that name. Please ask :host for your personal link so your reply goes to the right place.', $host),
+            default => __('More than one invitation matches that name. Please ask :host for your personal link.', $host),
+        });
     }
 }; ?>
 
@@ -82,8 +89,8 @@ new class extends Component {
             <form wire:submit="find" class="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
                 <div>
                     @if ($event->isOpen())
-                        <h2 class="text-lg font-semibold">{{ __('Reply') }}</h2>
-                        <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Enter your full name. If :host invited you, we\'ll find your invitation.', ['host' => $event->host->name]) }}</p>
+                        <h2 class="text-lg font-semibold">{{ __('RSVP') }}</h2>
+                        <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Everyone\'s welcome — no invitation needed. Enter your name to reply.') }}</p>
                     @else
                         <h2 class="text-lg font-semibold">{{ __('Find your invitation') }}</h2>
                         <p class="text-sm text-zinc-500 dark:text-zinc-400">

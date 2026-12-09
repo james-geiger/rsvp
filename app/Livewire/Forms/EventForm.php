@@ -142,6 +142,14 @@ class EventForm extends Form
     protected function validationAttributes(): array
     {
         return [
+            'start_date' => 'date',
+            'start_time' => 'start time',
+            'end_date' => 'end date',
+            'end_time' => 'end time',
+            'rsvp_deadline' => 'reply-by date',
+            'location_name' => 'place',
+            'location_address' => 'address',
+            'default_extra_guests' => 'extra guests',
             'questions.*.label' => 'question',
             'questions.*.options' => 'choices',
             'response_options.*.label' => 'label',
@@ -154,6 +162,22 @@ class EventForm extends Form
     protected function messages(): array
     {
         return [
+            'title.required' => 'Give your event a title.',
+            'start_date.required' => 'Choose the date of your event.',
+            'start_date.date_format' => 'Enter the event date as a full date.',
+            'start_time.required' => 'Enter a start time, like 6:30 PM.',
+            'start_time.date_format' => 'Enter the start time like 6:30 PM.',
+            'end_date.required_with' => 'Choose an end date to go with the end time, or clear the end time.',
+            'end_date.date_format' => 'Enter the end date as a full date.',
+            'end_time.required_with' => 'Enter an end time to go with the end date, or clear the end date.',
+            'end_time.date_format' => 'Enter the end time like 9:00 PM.',
+            'timezone.required' => 'Choose a time zone.',
+            'timezone.in' => 'Choose a time zone from the list.',
+            'rsvp_deadline.date_format' => 'Enter the reply-by date as a full date.',
+            'response_options.*.label.required_if_accepted' => 'Give each response you offer a label.',
+            'default_extra_guests.min' => 'Extra guests can\'t be fewer than 0.',
+            'default_extra_guests.max' => 'Allow at most 20 extra guests, or choose unlimited.',
+            'questions.*.label.required' => 'Each question needs some text. Write one or remove the empty question.',
             'questions.*.options.required_if' => 'List the choices, separated by commas.',
         ];
     }

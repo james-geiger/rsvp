@@ -37,6 +37,11 @@ new #[Title('Contacts')] class extends Component {
 
     public ?int $contactHouseholdId = null;
 
+    /** True while the contact modal shows a name box for a household to create on save. */
+    public bool $creatingHousehold = false;
+
+    public string $newHouseholdName = '';
+
     // Household modal
     public ?int $householdId = null;
 
@@ -96,9 +101,44 @@ new #[Title('Contacts')] class extends Component {
 
     public function newContact(): void
     {
-        $this->reset('contactId', 'name', 'email', 'phone', 'notes', 'contactHouseholdId');
-        $this->resetValidation();
+        $this->resetContactForm();
         Flux::modal('contact')->show();
+    }
+
+    /** Runs when the contact modal closes, however it closes. */
+    public function resetContactForm(): void
+    {
+        $this->reset('contactId', 'name', 'email', 'phone', 'notes', 'contactHouseholdId', 'creatingHousehold', 'newHouseholdName');
+        $this->resetValidation();
+    }
+
+    /** Switch the contact modal's household field to naming a new one, suggested from the surname. */
+    public function startNewHousehold(): void
+    {
+        $this->creatingHousehold = true;
+        $this->contactHouseholdId = null;
+        $this->newHouseholdName = $this->suggestHouseholdName($this->name);
+        $this->resetValidation(['contactHouseholdId', 'newHouseholdName']);
+    }
+
+    public function cancelNewHousehold(): void
+    {
+        $this->reset('creatingHousehold', 'newHouseholdName');
+        $this->resetValidation('newHouseholdName');
+    }
+
+    /** "Jane Smith" → "The Smiths", "Tom Jones" → "The Joneses". Empty for a single name. */
+    private function suggestHouseholdName(string $name): string
+    {
+        $parts = preg_split('/\s+/', trim($name)) ?: [];
+
+        if (count($parts) < 2) {
+            return '';
+        }
+
+        $surname = end($parts);
+
+        return 'The '.$surname.(preg_match('/(s|x|z|ch|sh)$/i', $surname) ? 'es' : 's');
     }
 
     public function editContact(int $id): void
@@ -110,11 +150,15 @@ new #[Title('Contacts')] class extends Component {
         $this->phone = (string) PhoneNumber::display($contact->phone);
         $this->notes = (string) $contact->notes;
         $this->contactHouseholdId = $contact->household_id;
+        $this->reset('creatingHousehold', 'newHouseholdName');
         $this->resetValidation();
         Flux::modal('contact')->show();
     }
 
-    public function saveContact(): void
+    /**
+     * @param  bool  $addAnother  keep the modal open for the next person, in the same household
+     */
+    public function saveContact(bool $addAnother = false): void
     {
         $data = $this->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -122,7 +166,8 @@ new #[Title('Contacts')] class extends Component {
             'phone' => ['nullable', 'string', 'max:50', new PhoneRule],
             'notes' => ['nullable', 'string', 'max:2000'],
             'contactHouseholdId' => ['nullable', 'integer', Rule::exists('households', 'id')->where('user_id', Auth::id())],
-        ]);
+            'newHouseholdName' => [Rule::requiredIf($this->creatingHousehold), 'nullable', 'string', 'max:255'],
+        ], ['newHouseholdName.required' => __('Name the new household, or choose an existing one.')]);
 
         $contact = $this->contactId
             ? Auth::user()->contacts()->findOrFail($this->contactId)
@@ -134,10 +179,28 @@ new #[Title('Contacts')] class extends Component {
             'phone' => PhoneNumber::normalize($data['phone']),
             'notes' => $data['notes'] ?: null,
         ]);
-        $contact->household_id = $this->contactHouseholdId; // validated as the host's own
-        $contact->save();
+        DB::transaction(function () use ($contact): void {
+            if ($this->creatingHousehold) {
+                $this->contactHouseholdId = Auth::user()->households()->create(['name' => trim($this->newHouseholdName)])->id;
+                $this->reset('creatingHousehold', 'newHouseholdName');
+            }
+
+            $contact->household_id = $this->contactHouseholdId; // validated as the host's own, or just created
+            $contact->save();
+        });
 
         $this->refresh();
+
+        if ($addAnother) {
+            // Same household for the next person, which is usually why you'd add another.
+            $this->reset('contactId', 'name', 'email', 'phone', 'notes');
+            $this->resetValidation();
+            $this->dispatch('contact-next');
+            Flux::toast(variant: 'success', text: __(':name saved. Add the next person.', ['name' => $contact->name]));
+
+            return;
+        }
+
         Flux::modal('contact')->close();
         Flux::toast(variant: 'success', text: __('Contact saved.'));
     }
@@ -153,9 +216,23 @@ new #[Title('Contacts')] class extends Component {
 
     public function newHousehold(): void
     {
+        $this->resetHouseholdForm();
+        Flux::modal('household')->show();
+    }
+
+    /** Runs when the household modal closes, however it closes. */
+    public function resetHouseholdForm(): void
+    {
         $this->reset('householdId', 'householdName', 'memberIds', 'memberSearch');
         $this->resetValidation();
-        Flux::modal('household')->show();
+        unset($this->memberChoices);
+    }
+
+    /** Runs when the import modal closes, however it closes. */
+    public function resetImportForm(): void
+    {
+        $this->reset('file');
+        $this->resetValidation('file');
     }
 
     public function editHousehold(int $id): void
@@ -318,40 +395,67 @@ new #[Title('Contacts')] class extends Component {
     </div>
 
     {{-- Contact modal --}}
-    <flux:modal name="contact" class="w-full max-w-md">
+    <flux:modal name="contact" class="w-full max-w-md" wire:close="resetContactForm">
         <form wire:submit="saveContact" class="space-y-4">
             <flux:heading size="lg">{{ $contactId ? __('Edit contact') : __('New contact') }}</flux:heading>
-            <flux:input wire:model="name" :label="__('Name')" required />
+            <flux:input wire:model="name" :label="__('Name')" x-ref="contactName" x-on:contact-next.window="$el.focus()" />
             <flux:input wire:model="email" type="email" :label="__('Email')" :badge="__('Optional')" />
             <flux:input wire:model="phone" type="tel" :label="__('Phone')" :badge="__('Optional')"
                         :description="__('Used for text invitations. Include the country code for numbers outside :region.', ['region' => config('rsvp.phone_region')])" />
             <flux:textarea wire:model="notes" rows="2" :label="__('Notes')" :badge="__('Optional')" />
-            @if (Auth::user()->households()->exists())
-                <flux:select wire:model="contactHouseholdId" :label="__('Household')">
-                    <flux:select.option value="">{{ __('None') }}</flux:select.option>
-                    @foreach (Auth::user()->households()->orderBy('name')->get() as $household)
-                        <flux:select.option :value="$household->id">{{ $household->name }}</flux:select.option>
-                    @endforeach
-                </flux:select>
+            @if ($creatingHousehold)
+                <flux:field>
+                    <div class="flex items-center justify-between">
+                        <flux:label>{{ __('New household') }}</flux:label>
+                        @if (Auth::user()->households()->exists())
+                            <flux:button size="xs" variant="ghost" wire:click="cancelNewHousehold">{{ __('Choose existing') }}</flux:button>
+                        @endif
+                    </div>
+                    <flux:input wire:model="newHouseholdName" :placeholder="__('The Smiths')" autofocus />
+                    <flux:description>{{ __('Created when you save. Add the rest of the household with “Save and add another”.') }}</flux:description>
+                    <flux:error name="newHouseholdName" />
+                </flux:field>
+            @else
+                <flux:field>
+                    <div class="flex items-center justify-between">
+                        <flux:label>{{ __('Household') }}</flux:label>
+                        <flux:button size="xs" variant="ghost" icon="plus" wire:click="startNewHousehold">{{ __('New household') }}</flux:button>
+                    </div>
+                    @if (Auth::user()->households()->exists())
+                        <flux:select wire:model="contactHouseholdId">
+                            <flux:select.option value="">{{ __('None') }}</flux:select.option>
+                            @foreach (Auth::user()->households()->orderBy('name')->get() as $household)
+                                <flux:select.option :value="$household->id">{{ $household->name }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:error name="contactHouseholdId" />
+                    @else
+                        <flux:text size="sm">{{ __('None yet. People in a household share one invitation.') }}</flux:text>
+                    @endif
+                </flux:field>
             @endif
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-wrap justify-end gap-2">
                 <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                @unless ($contactId)
+                    <flux:button wire:click="saveContact(true)">{{ __('Save and add another') }}</flux:button>
+                @endunless
                 <flux:button type="submit" variant="primary">{{ __('Save') }}</flux:button>
             </div>
         </form>
     </flux:modal>
 
     {{-- Household modal --}}
-    <flux:modal name="household" class="w-full max-w-md">
+    <flux:modal name="household" class="w-full max-w-md" wire:close="resetHouseholdForm">
         <form wire:submit="saveHousehold" class="space-y-4">
             <flux:heading size="lg">{{ $householdId ? __('Edit household') : __('New household') }}</flux:heading>
             <flux:input wire:model="householdName" :label="__('Name')" :placeholder="__('The Smiths')" required />
             <div class="space-y-2">
                 <flux:label>{{ __('Members') }}</flux:label>
                 <flux:input wire:model.live.debounce.300ms="memberSearch" size="sm" icon="magnifying-glass" :placeholder="__('Search contacts')" />
-                <div class="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
+                {{-- One group for the array, so its error shows once below rather than under every checkbox. --}}
+                <flux:checkbox.group wire:model="memberIds" class="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 p-2 dark:border-zinc-700">
                     @forelse ($this->memberChoices as $contact)
-                        <flux:checkbox wire:model="memberIds" :value="$contact->id" wire:key="member-{{ $contact->id }}"
+                        <flux:checkbox :value="$contact->id" wire:key="member-{{ $contact->id }}"
                                        :label="$contact->name"
                                        :description="$contact->household_id && $contact->household_id !== $householdId
                                            ? __('In :household — choosing moves them here', ['household' => $contact->household->name])
@@ -359,7 +463,7 @@ new #[Title('Contacts')] class extends Component {
                     @empty
                         <flux:text size="sm" class="p-1">{{ __('Add contacts first.') }}</flux:text>
                     @endforelse
-                </div>
+                </flux:checkbox.group>
                 <flux:error name="memberIds" />
             </div>
             <div class="flex justify-end gap-2">
@@ -370,7 +474,7 @@ new #[Title('Contacts')] class extends Component {
     </flux:modal>
 
     {{-- Import modal --}}
-    <flux:modal name="import" class="w-full max-w-md">
+    <flux:modal name="import" class="w-full max-w-md" wire:close="resetImportForm">
         <form wire:submit="import" class="space-y-4">
             <flux:heading size="lg">{{ __('Import contacts') }}</flux:heading>
             <flux:text>
