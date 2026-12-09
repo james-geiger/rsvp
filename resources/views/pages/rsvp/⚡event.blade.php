@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Rsvp\CreateInvitation;
 use App\Actions\Rsvp\FindInvitationsByName;
 use App\Models\Event;
 use Illuminate\Support\Facades\Auth;
@@ -28,7 +29,11 @@ new class extends Component {
             ->layout('layouts::rsvp', ['event' => $this->event]);
     }
 
-    public function find(FindInvitationsByName $finder): void
+    /**
+     * Invite-only: find the guest's invitation by name. Open: the same, and anyone not on the
+     * list gets an invitation of their own so they can reply.
+     */
+    public function find(FindInvitationsByName $finder, CreateInvitation $create): void
     {
         $this->validate(['name' => ['required', 'string', 'min:3', 'max:255']], [
             'name.min' => __('Enter your full name as the host would have written it.'),
@@ -52,6 +57,13 @@ new class extends Component {
             return;
         }
 
+        if ($matches->isEmpty() && $this->event->isOpen() && $this->event->isAcceptingResponses()) {
+            $invitation = $create->handle($this->event, trim($this->name), [$this->name], selfRegistered: true);
+            $this->redirect($invitation->url(), navigate: true);
+
+            return;
+        }
+
         $this->addError('name', $matches->isEmpty()
             ? __('We couldn\'t find that name on the guest list. Try your full name as :host would have written it.', ['host' => $this->event->host->name])
             : __('More than one invitation matches that name. Please ask :host for your personal link.', ['host' => $this->event->host->name]));
@@ -59,7 +71,7 @@ new class extends Component {
 }; ?>
 
 <div>
-    <x-rsvp.event-header :event="$event" :calendar-details-url="$event->publicUrl()" />
+    <x-rsvp.event-header :event="$event" />
 
     <main class="mx-auto mt-8 max-w-xl space-y-6 px-5">
         @if ($event->state === \App\Enums\EventState::Cancelled)
@@ -69,8 +81,17 @@ new class extends Component {
         @else
             <form wire:submit="find" class="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
                 <div>
-                    <h2 class="text-lg font-semibold">{{ __('Find your invitation') }}</h2>
-                    <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Enter your full name to reply for yourself and your household.') }}</p>
+                    @if ($event->isOpen())
+                        <h2 class="text-lg font-semibold">{{ __('Reply') }}</h2>
+                        <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Enter your full name. If :host invited you, we\'ll find your invitation.', ['host' => $event->host->name]) }}</p>
+                    @else
+                        <h2 class="text-lg font-semibold">{{ __('Find your invitation') }}</h2>
+                        <p class="text-sm text-zinc-500 dark:text-zinc-400">
+                            {{ $event->showsDetailsPublicly()
+                                ? __('Enter your full name to reply for yourself and your household.')
+                                : __('Enter your full name to see the details and reply.') }}
+                        </p>
+                    @endif
                 </div>
                 <flux:input wire:model="name" :placeholder="__('Your full name')" :aria-label="__('Your full name')" autocomplete="name" autofocus />
                 <flux:error name="name" />

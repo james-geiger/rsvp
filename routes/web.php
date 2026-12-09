@@ -20,7 +20,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 // Guest-facing pages, reached by token.
 Route::livewire('e/{event:public_token}', 'pages::rsvp.event')->name('rsvp.event');
-Route::get('e/{event:public_token}/event.ics', EventCalendarController::class)->name('rsvp.calendar');
+Route::get('e/{event:public_token}/event.ics', [EventCalendarController::class, 'event'])->name('rsvp.calendar');
 Route::livewire('i/{invitation:token}', 'pages::rsvp.invitation')->name('rsvp.invitation');
+Route::get('i/{invitation:token}/event.ics', [EventCalendarController::class, 'invitation'])->name('rsvp.invitation.calendar');
 
 require __DIR__.'/settings.php';

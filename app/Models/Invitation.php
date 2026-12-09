@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -25,6 +26,7 @@ use Illuminate\Support\Str;
  * @property string $name
  * @property string $token
  * @property int $extra_guests_allowed
+ * @property bool $self_registered
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $opened_at
  * @property CarbonImmutable|null $last_reminded_at
@@ -32,11 +34,24 @@ use Illuminate\Support\Str;
  * @property CarbonImmutable|null $updated_at
  * @property-read InvitationStatus $status
  */
-#[Fillable(['household_id', 'name', 'extra_guests_allowed', 'sent_at', 'opened_at', 'last_reminded_at'])]
+#[Fillable(['household_id', 'name', 'extra_guests_allowed', 'self_registered', 'sent_at', 'opened_at', 'last_reminded_at'])]
 class Invitation extends Model
 {
     /** @use HasFactory<InvitationFactory> */
-    use HasFactory;
+    use HasFactory, Prunable;
+
+    /**
+     * People who signed themselves up for an open event and never sent a reply.
+     *
+     * @return Builder<self>
+     */
+    public function prunable(): Builder
+    {
+        return self::query()
+            ->where('self_registered', true)
+            ->where('created_at', '<', now()->subDay())
+            ->whereDoesntHave('guests', fn (Builder $guests) => $guests->whereNotNull('responded_at'));
+    }
 
     protected static function booted(): void
     {
@@ -53,6 +68,7 @@ class Invitation extends Model
     {
         return [
             'extra_guests_allowed' => 'integer',
+            'self_registered' => 'boolean',
             'sent_at' => 'datetime',
             'opened_at' => 'datetime',
             'last_reminded_at' => 'datetime',

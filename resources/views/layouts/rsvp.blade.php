@@ -2,7 +2,10 @@
 
 @php
     $start = $event->localStartsAt();
-    $summary = collect([$start->format('l, F j · g:i A'), $event->location_name])->filter()->join(' · ');
+    // Link previews follow the shared page: no date or place when the host keeps details private.
+    $summary = $event->showsDetailsPublicly()
+        ? collect([$start->format('l, F j · g:i A'), $event->location_name])->filter()->join(' · ')
+        : __('Hosted by :name', ['name' => $event->host->name]);
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">

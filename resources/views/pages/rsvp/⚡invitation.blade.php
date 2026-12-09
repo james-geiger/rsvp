@@ -215,7 +215,7 @@ new class extends Component {
 @endphp
 
 <div>
-    <x-rsvp.event-header :event="$event" :calendar-details-url="$invitation->url()" />
+    <x-rsvp.event-header :event="$event" :invitation="$invitation" />
 
     <main class="mx-auto mt-8 max-w-xl space-y-6 px-5">
         <div class="space-y-1">
@@ -231,7 +231,11 @@ new class extends Component {
 
         @if ($saved)
             <flux:callout icon="check-circle" variant="success" :heading="__('Thanks — your reply is saved.')">
-                <flux:callout.text>{{ __(':host will see it right away. You can come back to this page to change it.', ['host' => $event->host->name]) }}</flux:callout.text>
+                <flux:callout.text>
+                    {{ $invitation->self_registered
+                        ? __(':host will see it right away. Bookmark this page to change your reply later, or enter your name on the event link again.', ['host' => $event->host->name])
+                        : __(':host will see it right away. You can come back to this page to change it.', ['host' => $event->host->name]) }}
+                </flux:callout.text>
             </flux:callout>
         @endif
 

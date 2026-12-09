@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EventAccess;
 use App\Enums\EventState;
 use App\Enums\GuestStatus;
 use Carbon\CarbonImmutable;
@@ -28,6 +29,8 @@ use Illuminate\Support\Str;
  * @property string|null $cover_image_path
  * @property string|null $theme
  * @property EventState $state
+ * @property EventAccess $access
+ * @property bool $details_public
  * @property CarbonImmutable|null $rsvp_deadline
  * @property list<array{status: string, label: string}> $response_options
  * @property int $default_extra_guests
@@ -38,7 +41,7 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'title', 'description', 'starts_at', 'ends_at', 'timezone', 'location_name',
-    'location_address', 'cover_image_path', 'theme', 'state', 'rsvp_deadline',
+    'location_address', 'cover_image_path', 'theme', 'state', 'access', 'details_public', 'rsvp_deadline',
     'response_options', 'default_extra_guests', 'show_guest_list',
 ])]
 class Event extends Model
@@ -48,6 +51,8 @@ class Event extends Model
 
     protected $attributes = [
         'state' => 'draft',
+        'access' => 'invite_only',
+        'details_public' => true,
         'timezone' => 'UTC',
         'default_extra_guests' => 0,
         'show_guest_list' => false,
@@ -71,6 +76,8 @@ class Event extends Model
             'ends_at' => 'datetime',
             'rsvp_deadline' => 'datetime',
             'state' => EventState::class,
+            'access' => EventAccess::class,
+            'details_public' => 'boolean',
             'response_options' => 'array',
             'default_extra_guests' => 'integer',
             'show_guest_list' => 'boolean',
@@ -184,6 +191,20 @@ class Event extends Model
     public function isVisibleTo(?User $user): bool
     {
         return $this->state->isVisibleToGuests() || $user?->id === $this->user_id;
+    }
+
+    public function isOpen(): bool
+    {
+        return $this->access === EventAccess::Open;
+    }
+
+    /**
+     * Whether the shared link shows the date, place and description. Open events always do;
+     * invite-only events can keep them for invitees, who see them on their own invitation.
+     */
+    public function showsDetailsPublicly(): bool
+    {
+        return $this->isOpen() || $this->details_public;
     }
 
     public function coverUrl(): ?string

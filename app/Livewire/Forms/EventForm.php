@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Forms;
 
+use App\Enums\EventAccess;
 use App\Enums\EventState;
 use App\Enums\GuestStatus;
 use App\Enums\QuestionType;
@@ -37,6 +38,10 @@ class EventForm extends Form
     public string $location_address = '';
 
     public string $state = 'draft';
+
+    public string $access = 'invite_only';
+
+    public bool $details_public = true;
 
     public string $rsvp_deadline = '';
 
@@ -79,6 +84,8 @@ class EventForm extends Form
         $this->location_name = (string) $event->location_name;
         $this->location_address = (string) $event->location_address;
         $this->state = $event->state->value;
+        $this->access = $event->access->value;
+        $this->details_public = $event->details_public;
         $this->rsvp_deadline = $event->rsvp_deadline?->setTimezone($event->timezone)->format('Y-m-d') ?? '';
         $this->default_extra_guests = $event->default_extra_guests;
         $this->show_guest_list = $event->show_guest_list;
@@ -108,6 +115,8 @@ class EventForm extends Form
             'location_name' => ['nullable', 'string', 'max:255'],
             'location_address' => ['nullable', 'string', 'max:255'],
             'state' => ['required', Rule::enum(EventState::class)],
+            'access' => ['required', Rule::enum(EventAccess::class)],
+            'details_public' => ['boolean'],
             'rsvp_deadline' => ['nullable', 'date_format:Y-m-d'],
             'response_options' => ['array'],
             'response_options.*.enabled' => ['boolean'],
@@ -209,6 +218,8 @@ class EventForm extends Form
                 'location_name' => $this->location_name ?: null,
                 'location_address' => $this->location_address ?: null,
                 'state' => $this->state,
+                'access' => $this->access,
+                'details_public' => $this->details_public,
                 'rsvp_deadline' => $this->rsvp_deadline !== ''
                     ? CarbonImmutable::parse($this->rsvp_deadline, $this->timezone)->endOfDay()->utc()
                     : null,

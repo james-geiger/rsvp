@@ -21,6 +21,8 @@ return new class extends Migration
             $table->string('cover_image_path')->nullable();
             $table->string('theme')->nullable();
             $table->string('state')->default('draft')->index();
+            $table->string('access')->default('invite_only');
+            $table->boolean('details_public')->default(true);
             $table->dateTime('rsvp_deadline')->nullable();
             $table->json('response_options');
             $table->unsignedSmallInteger('default_extra_guests')->default(0);

@@ -15,6 +15,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('token', 32)->unique();
             $table->unsignedSmallInteger('extra_guests_allowed')->default(0);
+            $table->boolean('self_registered')->default(false);
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('opened_at')->nullable();
             $table->timestamp('last_reminded_at')->nullable();

@@ -185,6 +185,25 @@ new class extends Component {
             </div>
 
             <flux:fieldset>
+                <flux:legend>{{ __('Who can reply') }}</flux:legend>
+
+                <flux:radio.group wire:model.live="form.access" class="mt-3">
+                    <flux:radio value="invite_only" :label="__('Invited guests only')"
+                                :description="__('Guests reply from their invitation. Anyone else who opens the shared link can\'t reply.')" />
+                    <flux:radio value="open" :label="__('Anyone with the link')"
+                                :description="__('People can reply from the shared link by entering their name, without an invitation.')" />
+                </flux:radio.group>
+
+                @if ($form->access === 'invite_only')
+                    <div class="mt-6 border-t border-zinc-200 pt-5 dark:border-zinc-700">
+                        <flux:switch wire:model="form.details_public" align="left"
+                                     :label="__('Show event details on the shared link')"
+                                     :description="__('When off, the shared link shows only the title and host. Guests see the date, place and description once they find their invitation.')" />
+                    </div>
+                @endif
+            </flux:fieldset>
+
+            <flux:fieldset>
                 <flux:legend>{{ __('Response options') }}</flux:legend>
                 <flux:description>{{ __('Turn off the answers you don\'t want to offer, and rename the ones you do.') }}</flux:description>
 

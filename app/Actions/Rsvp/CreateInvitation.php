@@ -34,6 +34,7 @@ class CreateInvitation
         array $guests,
         ?int $extraGuestsAllowed = null,
         ?Household $household = null,
+        bool $selfRegistered = false,
     ): Invitation {
         if ($guests === []) {
             throw new InvalidArgumentException('An invitation needs at least one guest.');
@@ -49,8 +50,8 @@ class CreateInvitation
             throw new InvalidArgumentException('Household must belong to the event host.');
         }
 
-        return DB::transaction(function () use ($event, $name, $guests, $extraGuestsAllowed, $household): Invitation {
-            $attributes = ['name' => $name, 'household_id' => $household?->id];
+        return DB::transaction(function () use ($event, $name, $guests, $extraGuestsAllowed, $household, $selfRegistered): Invitation {
+            $attributes = ['name' => $name, 'household_id' => $household?->id, 'self_registered' => $selfRegistered];
 
             if ($extraGuestsAllowed !== null) {
                 $attributes['extra_guests_allowed'] = $extraGuestsAllowed;

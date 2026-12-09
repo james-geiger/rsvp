@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
+use App\Models\Invitation;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -10,10 +11,30 @@ use Illuminate\Support\Str;
 
 class EventCalendarController extends Controller
 {
-    public function __invoke(Request $request, Event $event): Response
+    /**
+     * From the shared link: only when the event's details are public (or for the host).
+     */
+    public function event(Request $request, Event $event): Response
     {
         abort_unless($event->isVisibleTo($request->user()), 404);
+        abort_unless($event->showsDetailsPublicly() || $request->user()?->id === $event->user_id, 404);
 
+        return $this->calendar($request, $event, $event->publicUrl());
+    }
+
+    /**
+     * From a private invitation, which always shows the details.
+     */
+    public function invitation(Request $request, Invitation $invitation): Response
+    {
+        $event = $invitation->event;
+        abort_unless($event->isVisibleTo($request->user()), 404);
+
+        return $this->calendar($request, $event, $invitation->url());
+    }
+
+    private function calendar(Request $request, Event $event, string $url): Response
+    {
         $stamp = fn (CarbonImmutable $time) => $time->utc()->format('Ymd\THis\Z');
         $location = collect([$event->location_name, $event->location_address])->filter()->join(', ');
 
@@ -29,7 +50,7 @@ class EventCalendarController extends Controller
             'DTSTART:'.$stamp($event->starts_at),
             'DTEND:'.$stamp($event->effectiveEndsAt()),
             'SUMMARY:'.self::escape($event->title),
-            'URL:'.$event->publicUrl(),
+            'URL:'.$url,
         ];
 
         if ($location !== '') {

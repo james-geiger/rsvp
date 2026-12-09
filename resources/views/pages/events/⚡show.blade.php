@@ -390,6 +390,16 @@ new class extends Component {
                 </flux:text>
             @endif
 
+            <flux:text class="flex items-center gap-2">
+                @if ($event->isOpen())
+                    <flux:icon.globe-alt variant="micro" />
+                    {{ __('Anyone with the shared link can reply') }}
+                @else
+                    <flux:icon.lock-closed variant="micro" />
+                    {{ $event->details_public ? __('Invite only') : __('Invite only · details hidden on the shared link') }}
+                @endif
+            </flux:text>
+
             <div class="flex flex-wrap gap-2 pt-2">
                 <flux:button size="sm" icon="link" x-data
                              x-on:click="navigator.clipboard.writeText(@js($event->publicUrl())); $flux.toast(@js(__('Shared link copied')))">
@@ -456,6 +466,9 @@ new class extends Component {
                             <div class="flex flex-wrap items-center gap-2">
                                 <flux:heading class="min-w-0 truncate">{{ $invitation->name }}</flux:heading>
                                 <x-chip :color="$invitation->status->color()">{{ $invitation->status->label() }}</x-chip>
+                                @if ($invitation->self_registered)
+                                    <x-chip color="sky">{{ __('Signed up') }}</x-chip>
+                                @endif
                             </div>
                             <flux:text class="mt-0.5 text-xs">
                                 {{ trans_choice(':count guest|:count guests', $invitation->guests->count()) }}
