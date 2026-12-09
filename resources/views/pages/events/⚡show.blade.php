@@ -479,7 +479,14 @@ new class extends Component {
             </div>
 
             @forelse ($this->invitations as $invitation)
+                @php
+                    // One person invited under their own name: a single row, no household header.
+                    $solo = $invitation->guests->count() === 1
+                        && ! $invitation->guests->first()->is_extra
+                        && $invitation->guests->first()->name === $invitation->name;
+                @endphp
                 <div wire:key="invitation-{{ $invitation->id }}" class="rounded-xl border border-zinc-200 dark:border-zinc-700">
+                    @unless ($solo)
                     <div class="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
@@ -489,31 +496,11 @@ new class extends Component {
                                     <x-chip color="sky">{{ __('Signed up') }}</x-chip>
                                 @endif
                             </div>
-                            <flux:text class="mt-0.5 text-xs">
-                                {{ trans_choice(':count guest|:count guests', $invitation->guests->count()) }}
-                                @if ($invitation->allowsUnlimitedExtraGuests())
-                                    · {{ __('may bring guests') }}
-                                @elseif ($invitation->extraGuestsRemaining() > 0)
-                                    · {{ __('may bring :n more', ['n' => $invitation->extraGuestsRemaining()]) }}
-                                @endif
-                                @if ($invitation->opened_at)
-                                    · {{ __('opened :time', ['time' => $invitation->opened_at->diffForHumans()]) }}
-                                @endif
-                            </flux:text>
+                            <x-invitation.meta :invitation="$invitation" class="mt-0.5" />
                         </div>
-                        <flux:tooltip :content="__('Copy private link')">
-                            <flux:button size="sm" variant="ghost" icon="link" x-data
-                                         x-on:click="navigator.clipboard.writeText(@js($invitation->url())); $flux.toast(@js(__('Private link for :name copied', ['name' => $invitation->name])))" />
-                        </flux:tooltip>
-                        <flux:dropdown align="end">
-                            <flux:button size="sm" variant="ghost" icon="ellipsis-horizontal" :aria-label="__('More')" />
-                            <flux:menu>
-                                <flux:menu.item icon="pencil" wire:click="editInvitation({{ $invitation->id }})">{{ __('Edit invitation') }}</flux:menu.item>
-                                <flux:menu.item icon="trash" variant="danger" wire:click="removeInvitation({{ $invitation->id }})"
-                                                wire:confirm="{{ __('Remove :name and their replies?', ['name' => $invitation->name]) }}">{{ __('Remove') }}</flux:menu.item>
-                            </flux:menu>
-                        </flux:dropdown>
+                        <x-invitation.actions :invitation="$invitation" />
                     </div>
+                    @endunless
 
                     <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
                         @foreach ($invitation->guests as $guest)
@@ -551,11 +538,17 @@ new class extends Component {
                                             @if ($guest->is_extra)
                                                 <x-chip color="sky">{{ __('extra') }}</x-chip>
                                             @endif
+                                            @if ($solo && $invitation->self_registered)
+                                                <x-chip color="sky">{{ __('Signed up') }}</x-chip>
+                                            @endif
                                             @if ($hasDetails)
                                                 <flux:icon.chevron-down variant="micro" class="size-4 shrink-0 text-zinc-400 transition-transform"
                                                                         x-bind:class="(open || expandAll) && 'rotate-180'" />
                                             @endif
                                         </div>
+                                        @if ($solo)
+                                            <x-invitation.meta :invitation="$invitation" :show-count="false" />
+                                        @endif
                                         @if ($summary->isNotEmpty())
                                             <div x-show="! (open || expandAll)" x-collapse>
                                                 <div class="truncate text-xs text-zinc-500">{{ $summary->join(' · ') }}</div>
@@ -581,6 +574,11 @@ new class extends Component {
                                             @endforeach
                                         </flux:menu>
                                     </flux:dropdown>
+                                    @if ($solo)
+                                        <div class="-my-1 flex items-center">
+                                            <x-invitation.actions :invitation="$invitation" />
+                                        </div>
+                                    @endif
                                 </div>
 
                                 @if ($hasDetails)

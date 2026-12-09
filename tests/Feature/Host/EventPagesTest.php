@@ -310,3 +310,17 @@ test('new invitations follow the event default unless given an allowance', funct
         ->and($create->handle($this->event, 'B', ['B'], null)->extra_guests_allowed)->toBeNull()
         ->and($create->handle($this->event, 'C', ['C'], 0)->extra_guests_allowed)->toBe(0);
 });
+
+test('a one-person invitation is a single row; a household keeps its header', function () {
+    $priya = Invitation::firstWhere('name', 'Priya Patel');
+    $page = fn () => $this->actingAs($this->host)->get(route('events.show', $this->event));
+
+    $page()->assertSee(['The Chens', '2 guests'])
+        ->assertSee('may bring 1 more')
+        ->assertDontSee('1 guest ·')
+        ->assertSeeInOrder(['Priya Patel', 'may bring 1 more', 'Copy private link']);
+
+    $priya->update(['name' => 'The Patels']);
+
+    $page()->assertSee(['The Patels', '1 guest · may bring 1 more']);
+});
