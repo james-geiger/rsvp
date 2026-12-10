@@ -311,7 +311,7 @@ new #[Title('Contacts')] class extends Component {
         <flux:button size="sm" variant="primary" icon="user-plus" wire:click="newContact">{{ __('New contact') }}</flux:button>
     </div>
 
-    <div class="grid gap-8 lg:grid-cols-5">
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-5">
         {{-- Households --}}
         <section class="space-y-3 lg:col-span-2">
             <flux:heading size="lg">{{ __('Households') }}</flux:heading>

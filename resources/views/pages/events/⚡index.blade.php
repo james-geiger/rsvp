@@ -88,7 +88,7 @@ new #[Title('Events')] class extends Component {
                     <flux:heading size="lg">{{ __('Plan your first event') }}</flux:heading>
                     <flux:text>{{ __('Three steps from idea to a guest list that fills itself in.') }}</flux:text>
                 </div>
-                <ol class="grid gap-4 text-start sm:grid-cols-3">
+                <ol class="grid grid-cols-1 gap-4 text-start sm:grid-cols-3">
                     @foreach ([
                         ['user-group', __('Add your guests'), __('Put people in Contacts and group families into households, or import a spreadsheet.')],
                         ['pencil-square', __('Create the event'), __('Date, place, a cover photo, and what you want to ask each guest.')],
@@ -129,7 +129,7 @@ new #[Title('Events')] class extends Component {
             @endif
         </div>
     @else
-        <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             @foreach ($this->events as $event)
                 @php
                     $c = $this->counts[$event->id] ?? [];

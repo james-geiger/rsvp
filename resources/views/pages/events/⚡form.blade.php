@@ -180,7 +180,7 @@ new class extends Component {
             <flux:input wire:model.live.debounce.400ms="form.title" :label="__('Title')" autofocus />
             <flux:textarea wire:model="form.description" :label="__('Description')" rows="4" :placeholder="__('What should guests know?')" />
 
-            <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <x-date-input model="form.start_date" :label="__('Date')" />
                 <x-time-input model="form.start_time" :label="__('Starts')" />
                 <x-date-input model="form.end_date" :label="__('End date')" :badge="__('Optional')" />
@@ -193,7 +193,7 @@ new class extends Component {
                 @endforeach
             </flux:select>
 
-            <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <flux:input wire:model="form.location_name" :label="__('Place')" :placeholder="__('The Garden Room')" />
                 <flux:input wire:model="form.location_address" :label="__('Address')" :placeholder="__('123 Main St, Springfield')" />
             </div>
@@ -258,7 +258,7 @@ new class extends Component {
                 <flux:error name="form.response_options" />
             </flux:fieldset>
 
-            <div class="grid gap-6 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
                 <x-extra-guests-input model="form.default_extra_guests" unlimited-model="form.unlimited_extra_guests"
                                       :unlimited="$form->unlimited_extra_guests"
                                       :label="__('Extra guests per invitation')"
@@ -278,7 +278,7 @@ new class extends Component {
                     @foreach ($form->questions as $i => $question)
                         <div class="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700" wire:key="question-{{ $question['id'] ?? 'new-'.$i }}">
                             <div class="flex items-start gap-3">
-                                <div class="grid flex-1 gap-3 sm:grid-cols-[1fr_10rem]">
+                                <div class="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
                                     <flux:input wire:model="form.questions.{{ $i }}.label" :placeholder="__('Question')" :aria-label="__('Question')" />
                                     <flux:select wire:model.live="form.questions.{{ $i }}.type" :aria-label="__('Answer type')">
                                         <flux:select.option value="text">{{ __('Short answer') }}</flux:select.option>

@@ -567,7 +567,7 @@ new class extends Component {
     </div>
 
     {{-- Totals --}}
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-5 [&>*]:min-w-0">
         @foreach ($event->reportedStatuses($this->counts) as $status)
             <button type="button" wire:click="$set('filter', '{{ $status->value }}')"
                     class="rounded-xl border p-4 text-start transition hover:border-zinc-400 {{ $filter === $status->value ? 'border-zinc-900 dark:border-white' : 'border-zinc-200 dark:border-zinc-700' }}">
@@ -581,9 +581,9 @@ new class extends Component {
         </div>
     </div>
 
-    <div class="grid gap-8 lg:grid-cols-3">
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
         {{-- Guest list --}}
-        <section class="space-y-4 lg:col-span-2" x-data="{ expandAll: false }">
+        <section class="min-w-0 space-y-4 lg:col-span-2" x-data="{ expandAll: false }">
             <div class="flex flex-wrap items-center gap-3">
                 <flux:heading size="lg" class="me-auto">{{ __('Guest list') }}</flux:heading>
                 <flux:modal.trigger name="invite">
@@ -592,8 +592,8 @@ new class extends Component {
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search guests')" size="sm" class="max-w-56" clearable />
-                <flux:select wire:model.live="filter" size="sm" class="max-w-56">
+                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search guests')" size="sm" class="w-full sm:max-w-56" clearable />
+                <flux:select wire:model.live="filter" size="sm" class="w-full sm:max-w-56">
                     <flux:select.option value="all">{{ __('All households') }}</flux:select.option>
                     @foreach (\App\Enums\InvitationStatus::cases() as $s)
                         <flux:select.option :value="$s->value">{{ $s->label() }}</flux:select.option>
@@ -719,7 +719,7 @@ new class extends Component {
 
                                 @if ($hasDetails)
                                     <div id="guest-details-{{ $guest->id }}" x-show="open || expandAll" x-collapse x-cloak>
-                                        <dl class="mb-3 ms-9 grid gap-x-6 gap-y-2 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-[minmax(7rem,max-content)_1fr] dark:bg-white/5">
+                                        <dl class="mb-3 ms-9 grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-[minmax(7rem,max-content)_1fr] dark:bg-white/5">
                                             @foreach ($questions as $question)
                                                 @php $answer = $formatAnswer($question); @endphp
                                                 <dt class="text-zinc-500 dark:text-zinc-400">{{ $question->label }}</dt>
@@ -769,7 +769,7 @@ new class extends Component {
         </section>
 
         {{-- Activity --}}
-        <aside class="space-y-4">
+        <aside class="min-w-0 space-y-4">
             <flux:heading size="lg">{{ __('Activity') }}</flux:heading>
             @forelse ($this->activities as $activity)
                 <div wire:key="activity-{{ $activity->id }}" class="flex gap-3 text-sm">
